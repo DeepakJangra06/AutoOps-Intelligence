@@ -1,0 +1,28 @@
+{
+  "name": "autoops-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-Powered Predictive and Self-Healing DevOps Automation Platform",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @autoops/web",
+    "dev:api": "npm run dev -w @autoops/api",
+    "build:web": "npm run build -w @autoops/web",
+    "build:api": "npm run build -w @autoops/api",
+    "lint:web": "npm run lint -w @autoops/web",
+    "lint:api": "npm run lint -w @autoops/api",
+    "dev:ml": "cd apps/ml-service && py -3 -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "db:generate": "npm run prisma:generate -w @autoops/api",
+    "db:migrate": "npm run prisma:migrate -w @autoops/api",
+    "db:studio": "npm run prisma:studio -w @autoops/api"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

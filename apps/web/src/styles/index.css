@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --surface: 248 250 252;
+  --surface-raised: 255 255 255;
+  --surface-overlay: 241 245 249;
+  --ink: 15 23 42;
+  --ink-muted: 71 85 105;
+  --ink-subtle: 100 116 139;
+  --line: 203 213 225;
+  --brand: 13 148 136;
+  --brand-soft: 204 251 241;
+  --brand-foreground: 255 255 255;
+  --success: 5 150 105;
+  --warning: 217 119 6;
+  --danger: 220 38 38;
+}
+
+.dark {
+  --surface: 8 12 18;
+  --surface-raised: 15 23 32;
+  --surface-overlay: 22 32 44;
+  --ink: 241 245 249;
+  --ink-muted: 148 163 184;
+  --ink-subtle: 100 116 139;
+  --line: 45 58 74;
+  --brand: 45 212 191;
+  --brand-soft: 19 78 74;
+  --brand-foreground: 8 12 18;
+  --success: 52 211 153;
+  --warning: 251 191 36;
+  --danger: 248 113 113;
+}
+
+@layer base {
+  html {
+    @apply antialiased;
+  }
+
+  body {
+    @apply m-0 min-h-screen bg-surface text-ink font-sans;
+    background-image: theme("backgroundImage.hero-glow");
+    background-attachment: fixed;
+  }
+
+  #root {
+    @apply min-h-screen;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-line bg-surface-raised/90 backdrop-blur-sm;
+  }
+
+  .panel-dark-shadow {
+    @apply shadow-panel dark:shadow-panel-dark;
+  }
+
+  .page-title {
+    @apply font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl;
+  }
+
+  .page-subtitle {
+    @apply mt-1 text-sm text-ink-muted sm:text-base;
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink
+      placeholder:text-ink-subtle transition
+      focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5
+      text-sm font-semibold text-brand-foreground transition hover:opacity-90
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line
+      bg-surface-raised px-4 py-2.5 text-sm font-medium text-ink transition
+      hover:bg-surface-overlay disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}

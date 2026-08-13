@@ -1,0 +1,65 @@
+{
+  "model_version": "v1.0.1",
+  "best_model_name": "LogisticRegression",
+  "trained_at": "2026-08-13T16:54:17.018646+00:00",
+  "uses_scaled_features": true,
+  "feature_names": [
+    "files_changed",
+    "lines_added",
+    "lines_deleted",
+    "test_failures",
+    "test_coverage",
+    "code_complexity",
+    "modules_affected",
+    "previous_deployment_failures",
+    "deployment_frequency",
+    "previous_rollback_count",
+    "code_churn",
+    "churn_per_file",
+    "complexity_per_module",
+    "test_uncovered_ratio",
+    "failure_rate",
+    "rollback_ratio",
+    "test_failure_impact"
+  ],
+  "dataset_type": "SYNTHETIC",
+  "disclaimer": "Synthetic dataset used for development and benchmarking. Performance metrics do not represent real-world production accuracy.",
+  "sample_count": 1500,
+  "winning_metrics": {
+    "accuracy": 0.8613,
+    "precision": 0.8919,
+    "recall": 0.9489,
+    "f1_score": 0.9195,
+    "roc_auc": 0.8836
+  },
+  "all_model_evaluations": {
+    "LogisticRegression": {
+      "accuracy": 0.8613,
+      "precision": 0.8919,
+      "recall": 0.9489,
+      "f1_score": 0.9195,
+      "roc_auc": 0.8836
+    },
+    "RandomForest": {
+      "accuracy": 0.8453,
+      "precision": 0.8761,
+      "recall": 0.9489,
+      "f1_score": 0.911,
+      "roc_auc": 0.8709
+    },
+    "XGBoost": {
+      "accuracy": 0.8507,
+      "precision": 0.8836,
+      "recall": 0.9457,
+      "f1_score": 0.9136,
+      "roc_auc": 0.8725
+    },
+    "GradientBoosting": {
+      "accuracy": 0.8693,
+      "precision": 0.8976,
+      "recall": 0.9521,
+      "f1_score": 0.924,
+      "roc_auc": 0.872
+    }
+  }
+}
