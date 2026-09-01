@@ -1,10 +1,14 @@
-# Infrastructure
+# Infrastructure & Orchestration
 
-| Path | Purpose |
-|---|---|
-| `docker/` | Dockerfiles for web, api, ml-service |
-| `kubernetes/` | Cluster manifests (later phases) |
-| `terraform/` | AWS IaC (Phase 08) |
-| `monitoring/` | Prometheus / Grafana / alerts (Phase 06+) |
+This directory contains infrastructure, containerization, and observability configurations for AutoOps Intelligence.
 
-Generated *user-repo* DevOps artifacts are produced by the API generators module, not stored here.
+| Path | Purpose | Description |
+|---|---|---|
+| `docker/` | Container Definitions | Production Dockerfiles (`api.Dockerfile`, `web.Dockerfile`, `ml-service.Dockerfile`) and `nginx.conf` |
+| `monitoring/` | Observability & Metrics | Prometheus scrape configs (`prometheus/prometheus.yml`) and Grafana datasources/dashboards (`grafana/`) |
+| `kubernetes/` | Cluster Manifests | Kubernetes deployment manifests and Kustomize overlays (`base/`, `overlays/local`, `overlays/staging`, `overlays/production`) |
+| `terraform/` | Cloud Infrastructure | AWS IaC modules |
+
+### Operations Guides
+- [Docker Compose Guide](../docs/DOCKER.md): Local containerization and testing instructions.
+- [Kubernetes Guide](../docs/KUBERNETES.md): Multi-environment Kubernetes deployment, Kustomize overlays, and scaling instructions.

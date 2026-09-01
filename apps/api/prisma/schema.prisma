@@ -60,11 +60,17 @@ model Project {
   creator              User                       @relation(fields: [createdBy], references: [id], onDelete: Cascade)
   generations          InfrastructureGeneration[]
   deployments          Deployment[]
+  healthRecords        ApplicationHealth[]
+  healingEvents        SelfHealingEvent[]
+  rollbackEvents       RollbackEvent[]
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
 
   @@map("projects")
 }
+
+
+
 
 model InfrastructureGeneration {
   id                String   @id @default(cuid())
@@ -82,25 +88,99 @@ model InfrastructureGeneration {
 }
 
 model Deployment {
-  id             String           @id @default(cuid())
-  projectId      String
-  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  version        String
-  commitHash     String
-  status         DeploymentStatus @default(QUEUED)
-  startedAt      DateTime         @default(now())
-  completedAt    DateTime?
-  duration       Int?
-  riskScore      Int              @default(0)
-  failureReason  String?
-  rollbackStatus String?
-  pipelineSteps  Json?
-  createdBy      String
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id               String                    @id @default(cuid())
+  projectId        String
+  project          Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version          String
+  commitHash       String
+  status           DeploymentStatus          @default(QUEUED)
+  startedAt        DateTime                  @default(now())
+  completedAt      DateTime?
+  duration         Int?
+  riskScore        Int                       @default(0)
+  failureReason    String?
+  rollbackStatus   String?
+  isStable         Boolean                   @default(false)
+  stabilizedAt     DateTime?
+  previousStableId String?
+  rollbackReason   String?
+  pipelineSteps    Json?
+  riskPrediction   DeploymentRiskPrediction?
+  createdBy        String
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
 
   @@map("deployments")
 }
+
+model DeploymentRiskPrediction {
+  id              String     @id @default(cuid())
+  deploymentId    String     @unique
+  deployment      Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  riskScore       Float
+  riskPercentage  Int
+  riskLevel       String
+  recommendation  String
+  confidence      Float      @default(0.85)
+  modelVersion    String
+  featureSnapshot Json
+  createdAt       DateTime   @default(now())
+
+  @@map("deployment_risk_predictions")
+}
+
+model ApplicationHealth {
+  id                String   @id @default(cuid())
+  projectId         String
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId      String?
+  healthScore       Float
+  errorRate         Float
+  latency           Float
+  cpuUsage          Float
+  memoryUsage       Float
+  containerRestarts Int
+  isMock            Boolean  @default(true)
+  timestamp         DateTime @default(now())
+
+  @@map("application_health_records")
+}
+
+model SelfHealingEvent {
+  id           String    @id @default(cuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId String?
+  triggerType  String
+  triggerValue Float
+  threshold    Float
+  action       String
+  status       String
+  result       Json?
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+
+  @@map("self_healing_events")
+}
+
+model RollbackEvent {
+  id                       String    @id @default(cuid())
+  projectId                String
+  project                  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  failedDeploymentId       String?
+  targetStableDeploymentId String?
+  trigger                  String
+  status                   String
+  result                   Json?
+  createdAt                DateTime  @default(now())
+  completedAt              DateTime?
+
+  @@map("rollback_events")
+}
+
+
+
+
 
 
 

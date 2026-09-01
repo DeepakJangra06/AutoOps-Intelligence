@@ -51,6 +51,7 @@ export const deploymentRepository = {
       where: { id },
       include: {
         project: true,
+        riskPrediction: true,
       },
     });
   },
@@ -72,7 +73,61 @@ export const deploymentRepository = {
       data,
       include: {
         project: true,
+        riskPrediction: true,
+      },
+    });
+  },
+
+  createRiskPrediction(data: {
+    deploymentId: string;
+    riskScore: number;
+    riskPercentage: number;
+    riskLevel: string;
+    recommendation: string;
+    confidence: number;
+    modelVersion: string;
+    featureSnapshot: Prisma.InputJsonValue;
+  }) {
+    return prisma.deploymentRiskPrediction.create({
+      data: {
+        deploymentId: data.deploymentId,
+        riskScore: data.riskScore,
+        riskPercentage: data.riskPercentage,
+        riskLevel: data.riskLevel,
+        recommendation: data.recommendation,
+        confidence: data.confidence,
+        modelVersion: data.modelVersion,
+        featureSnapshot: data.featureSnapshot,
+      },
+    });
+  },
+
+  findRiskPredictionByDeploymentId(deploymentId: string) {
+    return prisma.deploymentRiskPrediction.findUnique({
+      where: { deploymentId },
+      include: {
+        deployment: {
+          include: {
+            project: true,
+          },
+        },
+      },
+    });
+  },
+
+  findHistoricalPredictionsByProjectId(projectId: string, limit: number = 10) {
+    return prisma.deploymentRiskPrediction.findMany({
+      where: {
+        deployment: {
+          projectId,
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        deployment: true,
       },
     });
   },
 };
+

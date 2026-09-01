@@ -9,7 +9,31 @@ import type {
   InfrastructureGenerationRecord,
   GenerateInfrastructureOptions,
   GeneratedFile,
+  CreateDeploymentInput,
+  Deployment,
+  DeploymentPipelineStep,
+  DeploymentStatus,
+  DeploymentRiskDetails,
+  DeploymentRiskPrediction,
+  RiskContributingFactor,
+  HistoricalRiskPoint,
+  ApplicationHealthRecord,
+  PrometheusMetrics,
+  ProjectHealthSummary,
+  HealingAction,
+  HealingTriggerType,
+  SelfHealingRuleConfig,
+  SelfHealingEventRecord,
+  SelfHealingEvaluationResult,
+  RollbackTrigger,
+  RollbackEventStatus,
+  RollbackEventRecord,
+  RollbackExecutionResult,
 } from "@autoops/shared-types";
+
+
+
+
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000").replace(
   /\/$/,
@@ -226,6 +250,12 @@ export const deploymentApi = {
     });
   },
 
+  getRisk(id: string) {
+    return apiRequest<DeploymentRiskDetails>(`/api/deployments/${id}/risk`, {
+      method: "GET",
+    });
+  },
+
   approve(id: string) {
     return apiRequest<Deployment>(`/api/deployments/${id}/approve`, {
       method: "POST",
@@ -239,13 +269,104 @@ export const deploymentApi = {
   },
 };
 
+export const monitoringApi = {
+  getHealth(projectId: string) {
+    return apiRequest<ProjectHealthSummary>(`/api/projects/${projectId}/health`, {
+      method: "GET",
+    });
+  },
+
+  getMetrics(projectId: string) {
+    return apiRequest<PrometheusMetrics>(`/api/projects/${projectId}/metrics`, {
+      method: "GET",
+    });
+  },
+
+  getHealthHistory(projectId: string, limit: number = 20) {
+    return apiRequest<ApplicationHealthRecord[]>(
+      `/api/projects/${projectId}/health-history?limit=${limit}`,
+      { method: "GET" },
+    );
+  },
+};
+
+export const healingApi = {
+  evaluate(projectId: string, telemetry?: Record<string, unknown>) {
+    return apiRequest<SelfHealingEvaluationResult>(`/api/projects/${projectId}/healing/evaluate`, {
+      method: "POST",
+      body: telemetry ? JSON.stringify(telemetry) : undefined,
+    });
+  },
+
+  getEvents(projectId: string, limit: number = 20) {
+    return apiRequest<SelfHealingEventRecord[]>(
+      `/api/projects/${projectId}/healing/events?limit=${limit}`,
+      { method: "GET" },
+    );
+  },
+
+  getRules(projectId: string) {
+    return apiRequest<SelfHealingRuleConfig[]>(`/api/projects/${projectId}/healing/rules`, {
+      method: "GET",
+    });
+  },
+
+  updateRules(projectId: string, rules: SelfHealingRuleConfig[]) {
+    return apiRequest<SelfHealingRuleConfig[]>(`/api/projects/${projectId}/healing/rules`, {
+      method: "PUT",
+      body: JSON.stringify(rules),
+    });
+  },
+};
+
+export const rollbackApi = {
+  autoRollback(deploymentId: string, trigger: RollbackTrigger = "DEPLOYMENT_FAILURE", reason?: string) {
+    return apiRequest<RollbackExecutionResult>(`/api/deployments/${deploymentId}/auto-rollback`, {
+      method: "POST",
+      body: JSON.stringify({ trigger, reason }),
+    });
+  },
+
+  getRollbacks(projectId: string, limit: number = 20) {
+    return apiRequest<RollbackEventRecord[]>(`/api/projects/${projectId}/rollbacks?limit=${limit}`, {
+      method: "GET",
+    });
+  },
+
+  markStable(deploymentId: string) {
+    return apiRequest<{ success: boolean; message: string }>(`/api/deployments/${deploymentId}/mark-stable`, {
+      method: "POST",
+    });
+  },
+};
+
 export type {
   CreateDeploymentInput,
   Deployment,
   DeploymentPipelineStep,
   DeploymentStatus,
+  DeploymentRiskDetails,
+  DeploymentRiskPrediction,
+  RiskContributingFactor,
+  HistoricalRiskPoint,
+  ApplicationHealthRecord,
+  PrometheusMetrics,
+  ProjectHealthSummary,
+  HealingAction,
+  HealingTriggerType,
+  SelfHealingRuleConfig,
+  SelfHealingEventRecord,
+  SelfHealingEvaluationResult,
+  RollbackTrigger,
+  RollbackEventStatus,
+  RollbackEventRecord,
+  RollbackExecutionResult,
   GeneratedFile,
   InfrastructureGenerationRecord,
 };
+
+
+
+
 
 

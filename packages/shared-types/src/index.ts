@@ -180,11 +180,16 @@ export interface Deployment {
   riskScore: number;
   failureReason?: string | null;
   rollbackStatus?: string | null;
+  isStable?: boolean;
+  stabilizedAt?: string | null;
+  previousStableId?: string | null;
+  rollbackReason?: string | null;
   pipelineSteps?: DeploymentPipelineStep[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
+
 
 export interface CreateDeploymentInput {
   projectId: string;
@@ -200,5 +205,204 @@ export interface DeploymentRollbackResult {
   message: string;
   previousVersion?: string;
 }
+
+export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
+export type RiskRecommendation = "AUTOMATIC_DEPLOYMENT" | "MANUAL_APPROVAL" | "BLOCK_DEPLOYMENT";
+
+export interface DeploymentFeatures {
+  files_changed: number;
+  lines_added: number;
+  lines_deleted: number;
+  test_failures: number;
+  test_coverage: number;
+  code_complexity: number;
+  modules_affected: number;
+  previous_deployment_failures: number;
+  deployment_frequency: number;
+  previous_rollback_count: number;
+}
+
+export interface DeploymentRiskPrediction {
+  id: string;
+  deploymentId: string;
+  riskScore: number;
+  riskPercentage: number;
+  riskLevel: RiskLevel;
+  recommendation: RiskRecommendation;
+  confidence: number;
+  modelVersion: string;
+  featureSnapshot: DeploymentFeatures;
+  createdAt: string;
+}
+
+export interface RiskContributingFactor {
+  name: string;
+  impact: number;
+  explanation: string;
+}
+
+export interface HistoricalRiskPoint {
+  id: string;
+  version: string;
+  riskPercentage: number;
+  riskLevel: RiskLevel;
+  timestamp: string;
+}
+
+export interface DeploymentRiskDetails {
+  prediction: DeploymentRiskPrediction;
+  contributingFactors: RiskContributingFactor[];
+  confidence: number;
+  recommendation: RiskRecommendation;
+  historicalRisk: HistoricalRiskPoint[];
+}
+
+export interface ApplicationHealthRecord {
+  id: string;
+  projectId: string;
+  deploymentId?: string | null;
+  healthScore: number;
+  errorRate: number;
+  latency: number;
+  cpuUsage: number;
+  memoryUsage: number;
+  containerRestarts: number;
+  isMock: boolean;
+  timestamp: string;
+}
+
+export interface HealthScoreWeights {
+  errorRateMultiplier: number;
+  latencyThresholdMs: number;
+  latencyMultiplier: number;
+  cpuThresholdPercent: number;
+  memoryThresholdPercent: number;
+  resourceMultiplier: number;
+  restartPenaltyPerInstance: number;
+}
+
+export interface PrometheusMetrics {
+  cpuUsageRatio: number;
+  memoryUsagePercent: number;
+  requestCountTotal: number;
+  responseLatencyMs: number;
+  http4xxErrorsTotal: number;
+  http5xxErrorsTotal: number;
+  containerRestartsTotal: number;
+  applicationHealthScore: number;
+  rawPrometheusText?: string;
+  isMock: boolean;
+}
+
+export interface ProjectHealthSummary {
+  projectId: string;
+  currentHealth: ApplicationHealthRecord;
+  status: "healthy" | "degraded" | "unhealthy";
+  scoringFormula: string;
+  weights: HealthScoreWeights;
+  isMock: boolean;
+}
+
+export type HealingAction =
+  | "RESTART_CONTAINER"
+  | "ROLLBACK_DEPLOYMENT"
+  | "SCALE_UP"
+  | "SCALE_DOWN"
+  | "MARK_DEPLOYMENT_UNHEALTHY"
+  | "REQUIRE_MANUAL_INTERVENTION";
+
+export type HealingTriggerType =
+  | "ERROR_RATE"
+  | "CONTAINER_RESTARTS"
+  | "CPU_USAGE"
+  | "HEALTH_SCORE"
+  | "MEMORY_USAGE";
+
+export type HealingEventStatus =
+  | "PENDING"
+  | "EXECUTING"
+  | "COMPLETED"
+  | "FAILED"
+  | "SKIPPED";
+
+export interface SelfHealingRuleConfig {
+  id: string;
+  name: string;
+  triggerType: HealingTriggerType;
+  comparator: ">" | "<" | ">=" | "<=";
+  threshold: number;
+  action: HealingAction;
+  cooldownSeconds: number;
+  enabled: boolean;
+}
+
+export interface SelfHealingEventRecord {
+  id: string;
+  projectId: string;
+  deploymentId?: string | null;
+  triggerType: HealingTriggerType;
+  triggerValue: number;
+  threshold: number;
+  action: HealingAction;
+  status: HealingEventStatus;
+  result?: {
+    summary: string;
+    mode: "SAFE_SIMULATION" | "PRODUCTION";
+    auditLog: string[];
+    skippedReason?: string;
+  } | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface SelfHealingEvaluationResult {
+  projectId: string;
+  evaluatedRulesCount: number;
+  triggeredEvents: SelfHealingEventRecord[];
+  isSafeMode: boolean;
+}
+
+export type RollbackTrigger =
+  | "DEPLOYMENT_FAILURE"
+  | "CRITICAL_HEALTH_DEGRADATION"
+  | "HIGH_ERROR_RATE"
+  | "FAILED_HEALTH_CHECK"
+  | "SELF_HEALING_ENGINE";
+
+export type RollbackEventStatus =
+  | "PENDING"
+  | "EXECUTING"
+  | "SUCCESS"
+  | "FAILED"
+  | "LOOP_BLOCKED";
+
+export interface RollbackEventRecord {
+  id: string;
+  projectId: string;
+  failedDeploymentId?: string | null;
+  targetStableDeploymentId?: string | null;
+  trigger: RollbackTrigger;
+  status: RollbackEventStatus;
+  result?: {
+    summary: string;
+    mode: "SAFE_SIMULATION" | "PRODUCTION";
+    auditLog: string[];
+    loopBlocked?: boolean;
+    rollbackCountInWindow?: number;
+  } | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface RollbackExecutionResult {
+  rollbackEvent: RollbackEventRecord;
+  targetStableDeploymentId?: string | null;
+  targetStableVersion?: string | null;
+  message: string;
+}
+
+
+
+
 
 

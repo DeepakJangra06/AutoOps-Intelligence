@@ -47,6 +47,20 @@ export const deploymentController = {
     });
   },
 
+  async getRisk(req: Request, res: Response) {
+    const { id } = req.params;
+    if (!id) {
+      throw new AppError(400, "VALIDATION_ERROR", "Deployment ID is required");
+    }
+
+    const riskDetails = await deploymentService.getDeploymentRisk(id);
+
+    res.json({
+      success: true,
+      data: riskDetails,
+    });
+  },
+
   async approve(req: Request, res: Response) {
     const { id } = req.params;
     if (!id) {
@@ -82,3 +96,4 @@ export const deploymentController = {
     });
   },
 };
+

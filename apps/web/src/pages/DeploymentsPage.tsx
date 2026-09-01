@@ -14,9 +14,8 @@ import {
   RefreshCw,
   RotateCcw,
   Rocket,
-  ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
+
 
 export function DeploymentsPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
@@ -87,13 +86,13 @@ export function DeploymentsPage() {
       projectId: d.projectId,
       version: d.version,
       commitHash: d.commitSha,
-      status: d.status as DeploymentStatus,
+      status: d.status as unknown as DeploymentStatus,
       startedAt: d.startedAt,
       completedAt: d.finishedAt || null,
       duration: d.durationSec || null,
       riskScore: d.riskScore,
-      failureReason: d.status === "FAILED" ? "Container readiness probe timeout" : null,
-      rollbackStatus: d.status === "ROLLED_BACK" ? "COMPLETED" : null,
+      failureReason: (d.status as string) === "FAILED" ? "Container readiness probe timeout" : null,
+      rollbackStatus: (d.status as string) === "ROLLED_BACK" ? "COMPLETED" : null,
       pipelineSteps: [],
       createdBy: d.triggeredBy,
       createdAt: d.startedAt,
@@ -126,7 +125,7 @@ export function DeploymentsPage() {
     } catch (err: unknown) {
       // Fallback local deployment item
       const fallbackId = `dep-${Date.now()}`;
-      const proj = projects.find((p) => p.id === selectedProjectId);
+
 
       const fallbackDep: Deployment = {
         id: fallbackId,

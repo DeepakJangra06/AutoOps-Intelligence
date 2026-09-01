@@ -31,6 +31,14 @@ deploymentRouter.get(
   asyncHandler(deploymentController.getById),
 );
 
+deploymentRouter.get(
+  "/:id/risk",
+  asyncHandler(deploymentController.getRisk),
+);
+
+
+import { rollbackController } from "../controllers/rollback.controller.js";
+
 deploymentRouter.post(
   "/:id/approve",
   authorize("ADMIN", "DEVELOPER"),
@@ -42,3 +50,16 @@ deploymentRouter.post(
   authorize("ADMIN", "DEVELOPER"),
   asyncHandler(deploymentController.rollback),
 );
+
+deploymentRouter.post(
+  "/:id/auto-rollback",
+  authorize("ADMIN", "DEVELOPER"),
+  asyncHandler(rollbackController.autoRollback),
+);
+
+deploymentRouter.post(
+  "/:id/mark-stable",
+  authorize("ADMIN", "DEVELOPER"),
+  asyncHandler(rollbackController.markStable),
+);
+

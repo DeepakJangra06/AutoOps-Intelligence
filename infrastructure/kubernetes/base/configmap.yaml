@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: autoops-config
+  namespace: autoops
+  labels:
+    app.kubernetes.io/name: autoops
+    app.kubernetes.io/part-of: autoops-intelligence
+data:
+  PORT: "4000"
+  API_PORT: "4000"
+  NODE_ENV: "production"
+  CORS_ORIGIN: "http://localhost:5173"
+  JWT_ACCESS_EXPIRES_IN: "15m"
+  JWT_REFRESH_EXPIRES_IN: "7d"
+  BCRYPT_SALT_ROUNDS: "12"
+  AUTH_RATE_LIMIT_WINDOW_MS: "900000"
+  AUTH_RATE_LIMIT_MAX: "20"
+  
+  # ML Service
+  ML_SERVICE_HOST: "0.0.0.0"
+  ML_SERVICE_PORT: "8000"
+  ML_SERVICE_URL: "http://ml-service.autoops.svc.cluster.local:8000"
+  MODEL_VERSION: "1.0.0"
+  LOG_LEVEL: "INFO"
+  
+  # PostgreSQL Defaults
+  POSTGRES_DB: "autoops"
+  POSTGRES_PORT: "5432"
+  POSTGRES_HOST: "postgres.autoops.svc.cluster.local"
+  
+  # Observability
+  PROMETHEUS_URL: "http://prometheus.autoops.svc.cluster.local:9090"
+  VITE_API_BASE_URL: "/api"

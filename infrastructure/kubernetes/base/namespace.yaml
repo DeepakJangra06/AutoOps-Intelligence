@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: autoops
+  labels:
+    app.kubernetes.io/name: autoops
+    app.kubernetes.io/part-of: autoops-intelligence
+    app.kubernetes.io/managed-by: kustomize

@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "autoops-api"
+    metrics_path: "/api/projects/proj-default/metrics"
+    params:
+      format: ["prometheus"]
+    static_configs:
+      - targets: ["api:4000"]
+        labels:
+          service: "autoops-api"
+          environment: "production"
+
+  - job_name: "autoops-ml-service"
+    metrics_path: "/health"
+    static_configs:
+      - targets: ["ml-service:8000"]
+        labels:
+          service: "autoops-ml-service"
+          environment: "production"
