@@ -1,11 +1,18 @@
 import type {
+  AgenticHealingWorkflowSnapshot,
   HealingAction,
   HealingTriggerType,
   SelfHealingEvaluationResult,
   SelfHealingEventRecord,
 } from "@autoops/shared-types";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma.js";
 import { selfHealingRulesManager } from "./selfHealingRules.js";
+import { AppError } from "../utils/AppError.js";
+
+function workflowJson(workflow: AgenticHealingWorkflowSnapshot): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(workflow)) as Prisma.InputJsonValue;
+}
 
 export class SelfHealingEngine {
   private safeSimulationMode: boolean = true;
@@ -118,6 +125,155 @@ export class SelfHealingEngine {
         .filter((e) => e.projectId === projectId)
         .reverse()
         .slice(0, limit);
+    }
+  }
+
+  async recordAgenticRun(input: {
+    projectId: string;
+    triggerValue: number;
+    status: SelfHealingEventRecord["status"];
+    action: HealingAction;
+    workflow: AgenticHealingWorkflowSnapshot;
+    auditLog: string[];
+  }): Promise<SelfHealingEventRecord> {
+    try {
+      const created = await prisma.selfHealingEvent.create({
+        data: {
+          id: input.workflow.run_id,
+          projectId: input.projectId,
+          deploymentId: null,
+          triggerType: "HEALTH_SCORE",
+          triggerValue: input.triggerValue,
+          threshold: 0,
+          action: input.action,
+          status: input.status,
+          result: {
+            summary: `Agentic healing workflow ${input.workflow.status.toLowerCase()}.`,
+            mode: input.workflow.simulation_mode ? "SAFE_SIMULATION" : "PRODUCTION",
+            auditLog: input.auditLog,
+            agenticWorkflow: workflowJson(input.workflow),
+          },
+          completedAt: ["SIMULATED", "COMPLETED", "DENIED", "FAILED"].includes(input.status)
+            ? new Date()
+            : null,
+        },
+      });
+      return this.mapToEventRecord(created);
+    } catch {
+      throw new AppError(
+        503,
+        "HEALING_AUDIT_UNAVAILABLE",
+        "Agentic healing was stopped because its audit record could not be persisted.",
+      );
+    }
+  }
+
+  async updateAgenticRun(input: {
+    projectId: string;
+    runId: string;
+    status: SelfHealingEventRecord["status"];
+    action: HealingAction;
+    workflow: AgenticHealingWorkflowSnapshot;
+    auditLog: string[];
+  }): Promise<SelfHealingEventRecord> {
+    try {
+      const existing = await prisma.selfHealingEvent.findFirst({
+        where: { id: input.runId, projectId: input.projectId },
+      });
+      if (!existing) {
+        throw new AppError(404, "HEALING_RUN_NOT_FOUND", "Agentic healing run was not found.");
+      }
+
+      const created = await prisma.selfHealingEvent.update({
+        where: { id: input.runId },
+        data: {
+          action: input.action,
+          status: input.status,
+          result: {
+            summary: `Agentic healing workflow ${input.workflow.status.toLowerCase()}.`,
+            mode: input.workflow.simulation_mode ? "SAFE_SIMULATION" : "PRODUCTION",
+            auditLog: input.auditLog,
+            agenticWorkflow: workflowJson(input.workflow),
+          },
+          completedAt: ["SIMULATED", "COMPLETED", "DENIED", "FAILED"].includes(input.status)
+            ? new Date()
+            : null,
+        },
+      });
+      return this.mapToEventRecord(created);
+    } catch (error: unknown) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      throw new AppError(
+        503,
+        "HEALING_AUDIT_UNAVAILABLE",
+        "Agentic healing was stopped because its audit record could not be updated.",
+      );
+    }
+  }
+
+  async getAgenticRun(projectId: string, runId: string): Promise<SelfHealingEventRecord> {
+    try {
+      const record = await prisma.selfHealingEvent.findFirst({
+        where: { id: runId, projectId },
+      });
+      if (!record || !record.result || typeof record.result !== "object" || Array.isArray(record.result)) {
+        throw new AppError(404, "HEALING_RUN_NOT_FOUND", "Agentic healing run was not found.");
+      }
+      const result = record.result as Record<string, unknown>;
+      if (!result.agenticWorkflow) {
+        throw new AppError(404, "HEALING_RUN_NOT_FOUND", "Agentic healing run was not found.");
+      }
+      return this.mapToEventRecord(record);
+    } catch (error: unknown) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      throw new AppError(
+        503,
+        "HEALING_AUDIT_UNAVAILABLE",
+        "Agentic healing history could not be read.",
+      );
+    }
+  }
+
+  async claimAgenticRecovery(
+    projectId: string,
+    runId: string,
+    action: {
+      action: string;
+      reason: string;
+      target?: string | null;
+      desired_replicas?: number | null;
+    },
+  ): Promise<void> {
+    const event = await this.getAgenticRun(projectId, runId);
+    const workflow = event.result?.agenticWorkflow;
+    const proposal = workflow?.proposed_action;
+    if (
+      event.status !== "EXECUTING" ||
+      workflow?.approval_status !== "APPROVED" ||
+      !proposal ||
+      proposal.action !== action.action ||
+      proposal.reason !== action.reason ||
+      (proposal.target ?? null) !== (action.target ?? null) ||
+      (proposal.desired_replicas ?? null) !== (action.desired_replicas ?? null)
+    ) {
+      throw new AppError(403, "HEALING_POLICY_DENIED", "The operation is not covered by an approved workflow.");
+    }
+
+    try {
+      const claimed = await prisma.selfHealingEvent.updateMany({
+        where: { id: runId, projectId, status: "EXECUTING" },
+        data: { status: "RECOVERY_EXECUTING" },
+      });
+      if (claimed.count !== 1) {
+        throw new AppError(409, "HEALING_ACTION_ALREADY_CLAIMED", "This recovery action has already been claimed.");
+      }
+    } catch (error: unknown) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(503, "HEALING_AUDIT_UNAVAILABLE", "Recovery could not be claimed in the audit store.");
     }
   }
 

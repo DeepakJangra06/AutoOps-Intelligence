@@ -9,6 +9,7 @@ import { monitoringController } from "../controllers/monitoring.controller.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 import { healingController } from "../controllers/healing.controller.js";
+import { agenticHealingRouter } from "./agenticHealing.routes.js";
 
 export const projectRouter = Router();
 
@@ -29,6 +30,7 @@ projectRouter.post("/:id/healing/evaluate", asyncHandler(healingController.evalu
 projectRouter.get("/:id/healing/events", asyncHandler(healingController.getEvents));
 projectRouter.get("/:id/healing/rules", asyncHandler(healingController.getRules));
 projectRouter.put("/:id/healing/rules", asyncHandler(healingController.updateRules));
+projectRouter.use("/:id/healing/agentic-runs", agenticHealingRouter);
 
 projectRouter.get("/:id/rollbacks", asyncHandler(rollbackController.getRollbacks));
 

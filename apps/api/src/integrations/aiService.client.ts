@@ -143,6 +143,110 @@ export interface AiExplainRiskResponse {
   foundation: boolean;
 }
 
+export interface AiInvestigateIncidentRequest {
+  project_id: string;
+  incident_summary: string;
+  affected_service: string;
+  symptoms: string[];
+  observed_evidence: string[];
+  metrics: Record<string, unknown>;
+  log_evidence: string[];
+  docker_container_status: string[];
+  kubernetes_pod_status: string[];
+  deployment_history: Array<Record<string, unknown>>;
+  previous_incidents: Array<Record<string, unknown>>;
+  source_availability: Record<string, string>;
+  warnings: string[];
+}
+
+export interface AiIncidentRootCause {
+  hypothesis: string;
+  supporting_evidence: string[];
+  confidence: number;
+  status: "hypothesis";
+}
+
+export interface AiInvestigateIncidentResponse {
+  incident_summary: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  affected_service: string;
+  observed_symptoms: string[];
+  relevant_log_evidence: string[];
+  possible_root_causes: AiIncidentRootCause[];
+  confidence: number;
+  uncertainty: string;
+  recommended_recovery_actions: string[];
+  verification_steps: string[];
+  observed_evidence: string[];
+  source_availability: Record<string, string>;
+  warnings: string[];
+  model: string;
+  foundation: boolean;
+}
+
+export type AiRecoveryAction =
+  | "RESTART_CONTAINER"
+  | "ROLLBACK_DEPLOYMENT"
+  | "SCALE_SERVICE"
+  | "NOTIFY_ADMIN";
+
+export interface AiAgenticHealingRequest {
+  run_id: string;
+  project_id: string;
+  requested_by: string;
+  requester_role: "ADMIN" | "DEVELOPER" | "VIEWER";
+  incident_summary: string;
+  affected_service: string;
+  health: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  logs: string[];
+  deployments: Array<Record<string, unknown>>;
+  previous_incidents: Array<Record<string, unknown>>;
+  evidence_warnings: string[];
+  simulation_mode: boolean;
+  max_replicas: number;
+}
+
+export interface AiAgenticHealingApproval {
+  approved: boolean;
+  approver_id: string;
+  approver_role: "ADMIN" | "DEVELOPER" | "VIEWER";
+  reason: string;
+}
+
+export interface AiAgenticHealingResponse {
+  run_id: string;
+  project_id: string;
+  status: "RUNNING" | "PENDING_APPROVAL" | "SIMULATED" | "COMPLETED" | "DENIED" | "FAILED";
+  current_step: string;
+  steps: Array<{
+    name: string;
+    status: "COMPLETED" | "WAITING" | "SKIPPED" | "FAILED";
+    details: string;
+  }>;
+  findings: string[];
+  evidence_warnings: string[];
+  root_cause_hypotheses: Array<{
+    hypothesis: string;
+    supporting_evidence: string[];
+    confidence: number;
+    status: "hypothesis";
+  }>;
+  proposed_action: {
+    action: AiRecoveryAction;
+    reason: string;
+    target?: string | null;
+    desired_replicas?: number | null;
+  } | null;
+  approval_required: boolean;
+  approval_status: "NOT_REQUIRED" | "PENDING" | "APPROVED" | "DENIED";
+  recovery_result?: Record<string, unknown> | null;
+  verification?: Record<string, unknown> | null;
+  audit_log: string[];
+  simulation_mode: boolean;
+  escalation_required: boolean;
+}
+
 export interface AiGenerateInfrastructureResponse {
   project_name: string;
   guidance: string;
@@ -206,6 +310,7 @@ export class AiServiceClient {
     path: string,
     payload: unknown,
     timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
+    headers: Record<string, string> = {},
   ): Promise<TResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -216,6 +321,7 @@ export class AiServiceClient {
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
+          ...headers,
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
@@ -275,6 +381,42 @@ export class AiServiceClient {
     timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
   ): Promise<AiExplainRiskResponse> {
     return this._postJson<AiExplainRiskResponse>("/api/ai/explain-risk", payload, timeoutMs);
+  }
+
+  async investigateIncident(
+    payload: AiInvestigateIncidentRequest,
+    timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
+  ): Promise<AiInvestigateIncidentResponse> {
+    return this._postJson<AiInvestigateIncidentResponse>(
+      "/api/ai/investigate-incident",
+      payload,
+      timeoutMs,
+    );
+  }
+
+  async startAgenticHealing(
+    payload: AiAgenticHealingRequest,
+    timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
+  ): Promise<AiAgenticHealingResponse> {
+    return this._postJson<AiAgenticHealingResponse>(
+      "/api/agentic-healing/runs",
+      payload,
+      timeoutMs,
+      { "X-Agentic-Internal-Token": env.AGENTIC_HEALING_INTERNAL_TOKEN },
+    );
+  }
+
+  async decideAgenticHealingApproval(
+    runId: string,
+    payload: AiAgenticHealingApproval,
+    timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
+  ): Promise<AiAgenticHealingResponse> {
+    return this._postJson<AiAgenticHealingResponse>(
+      `/api/agentic-healing/runs/${encodeURIComponent(runId)}/approval`,
+      payload,
+      timeoutMs,
+      { "X-Agentic-Internal-Token": env.AGENTIC_HEALING_INTERNAL_TOKEN },
+    );
   }
 }
 

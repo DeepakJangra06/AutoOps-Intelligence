@@ -20,7 +20,11 @@ import {
   CheckCircle2,
   Clock,
   Terminal,
+  Bot,
+  CheckCircle,
+  XCircle,
 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
 
 const actionIcons: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -34,12 +38,17 @@ const actionIcons: Record<string, React.ComponentType<{ className?: string }>> =
 
 const statusBadgeStyles: Record<string, string> = {
   COMPLETED: "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
+  SIMULATED: "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30",
+  PENDING_APPROVAL: "bg-amber-500/15 text-amber-300 border border-amber-500/30",
+  RECOVERY_EXECUTING: "bg-orange-500/15 text-orange-300 border border-orange-500/30",
+  DENIED: "bg-rose-500/15 text-rose-400 border border-rose-500/30",
   SKIPPED: "bg-amber-500/15 text-amber-400 border border-amber-500/30",
   FAILED: "bg-rose-500/15 text-rose-400 border border-rose-500/30",
   PENDING: "bg-sky-500/15 text-sky-400 border border-sky-500/30",
 };
 
 export function HealingPage() {
+  const { user } = useAuth();
   const [projectId, setProjectId] = useState<string>("prj_payments");
   const [projects, setProjects] = useState<Project[]>([]);
   const [events, setEvents] = useState<SelfHealingEventRecord[]>([]);
@@ -67,11 +76,15 @@ export function HealingPage() {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [evts, rls] = await Promise.all([
+        const [evts, rls, agenticRuns] = await Promise.all([
           healingApi.getEvents(projectId, 20),
           healingApi.getRules(projectId),
+          healingApi.listAgenticRuns(projectId),
         ]);
-        setEvents(evts);
+        const eventsById = new Map(
+          [...agenticRuns, ...evts].map((event) => [event.id, event]),
+        );
+        setEvents([...eventsById.values()]);
         setRules(rls);
       } catch {
         useMockFallback();
@@ -229,6 +242,15 @@ export function HealingPage() {
         </div>
       </header>
 
+      <AgenticWorkflowPanel
+        projectId={projectId}
+        isAdmin={user?.role === "ADMIN"}
+        runs={events.filter((event) => Boolean(event.result?.agenticWorkflow))}
+        onRunUpdated={(updated) =>
+          setEvents((current) => [updated, ...current.filter((event) => event.id !== updated.id)])
+        }
+      />
+
       {/* Grid: Configurable Rules & Event Audit Trail */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left: Configurable Rule Threshold Editor */}
@@ -380,5 +402,267 @@ export function HealingPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+function AgenticWorkflowPanel({
+  projectId,
+  isAdmin,
+  runs,
+  onRunUpdated,
+}: {
+  projectId: string;
+  isAdmin: boolean;
+  runs: SelfHealingEventRecord[];
+  onRunUpdated: (event: SelfHealingEventRecord) => void;
+}) {
+  const [incidentSummary, setIncidentSummary] = useState("");
+  const [affectedService, setAffectedService] = useState("");
+  const [applicationLogs, setApplicationLogs] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function startWorkflow(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const run = await healingApi.startAgenticRun(projectId, {
+        incidentSummary,
+        affectedService,
+        applicationLogs: applicationLogs.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+      });
+      onRunUpdated(run);
+      setActiveRunId(run.id);
+      setIncidentSummary("");
+      setApplicationLogs("");
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "The agentic workflow could not be started.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function decide(run: SelfHealingEventRecord, approved: boolean) {
+    setActiveRunId(run.id);
+    setError(null);
+    try {
+      const updated = await healingApi.decideAgenticRun(projectId, run.id, {
+        approved,
+        reason: approved ? "Approved from the Self-Healing dashboard." : "Denied from the Self-Healing dashboard.",
+      });
+      onRunUpdated(updated);
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "The approval decision could not be recorded.",
+      );
+    } finally {
+      setActiveRunId(null);
+    }
+  }
+
+  return (
+    <section className="panel panel-dark-shadow space-y-4 p-5">
+      <div className="flex items-start gap-3 border-b border-line pb-3">
+        <Bot className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
+        <div>
+          <h2 className="font-display text-sm font-semibold text-ink">LangGraph Incident Recovery Workflow</h2>
+          <p className="mt-1 text-xs text-ink-muted">
+            Monitoring → investigation → root-cause hypotheses → policy validation → administrator approval → recovery → verification.
+            Simulation is enabled by default; live recovery adapters are not configured in this environment.
+          </p>
+        </div>
+      </div>
+
+      <form className="grid gap-3 md:grid-cols-2" onSubmit={startWorkflow}>
+        <label className="block text-xs">
+          <span className="mb-1.5 block text-ink-muted">Incident summary</span>
+          <textarea
+            className="input-field min-h-20 w-full"
+            value={incidentSummary}
+            onChange={(event) => setIncidentSummary(event.target.value)}
+            maxLength={8000}
+            required
+            placeholder="Describe the health alert and user impact..."
+          />
+        </label>
+        <label className="block text-xs">
+          <span className="mb-1.5 block text-ink-muted">Affected service</span>
+          <input
+            className="input-field mb-3 w-full"
+            value={affectedService}
+            onChange={(event) => setAffectedService(event.target.value)}
+            maxLength={256}
+            placeholder="Service name from the deployment"
+            required
+          />
+          <span className="mb-1.5 block text-ink-muted">Application logs (one per line)</span>
+          <textarea
+            className="input-field min-h-16 w-full font-mono text-[11px]"
+            value={applicationLogs}
+            onChange={(event) => setApplicationLogs(event.target.value)}
+            placeholder={"ERROR readiness probe failed\n"}
+          />
+        </label>
+        <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-2">
+          <p className="max-w-2xl text-[11px] text-ink-subtle">
+            Metrics and deployment history are collected from the backend. All proposed operations require administrator approval.
+            No shell commands are accepted or executed.
+          </p>
+          <button type="submit" className="btn-primary inline-flex items-center gap-2 text-xs" disabled={submitting || !projectId}>
+            {submitting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            {submitting ? "Investigating..." : "Start agent workflow"}
+          </button>
+        </div>
+      </form>
+
+      {error ? (
+        <div role="alert" className="rounded border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="space-y-3">
+        {runs.length === 0 ? (
+          <p className="rounded border border-dashed border-line p-4 text-xs text-ink-subtle">
+            No LangGraph recovery runs recorded for this project.
+          </p>
+        ) : runs.map((run) => {
+          const workflow = run.result?.agenticWorkflow;
+          if (!workflow) return null;
+          const busy = activeRunId === run.id;
+          return (
+            <article key={run.id} className="rounded-lg border border-line bg-surface/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-ink">{run.action}</span>
+                  <span className={`rounded border px-2 py-0.5 text-[10px] ${statusBadgeStyles[run.status] ?? statusBadgeStyles.PENDING}`}>
+                    {run.status}
+                  </span>
+                  <span className="text-[10px] text-ink-subtle">
+                    {workflow.simulation_mode ? "SIMULATION" : "LIVE MODE"}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-ink-subtle">Run {run.id}</span>
+              </div>
+
+              {workflow.proposed_action ? (
+                <div className="mt-3 rounded border border-brand/20 bg-brand/5 p-3 text-xs">
+                  <p className="font-semibold text-ink">
+                    Proposed: {workflow.proposed_action.action}
+                    {workflow.proposed_action.target ? ` → ${workflow.proposed_action.target}` : ""}
+                  </p>
+                  <p className="mt-1 text-ink-muted">{workflow.proposed_action.reason}</p>
+                  {workflow.proposed_action.desired_replicas ? (
+                    <p className="mt-1 text-ink-subtle">Target replicas: {workflow.proposed_action.desired_replicas}</p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {workflow.approval_status === "PENDING" ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-warning/30 bg-warning/5 p-3">
+                  <span className="mr-auto text-xs text-warning">Administrator approval required before recovery.</span>
+                  {isAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary inline-flex items-center gap-1 text-xs"
+                        disabled={busy}
+                        onClick={() => void decide(run, false)}
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Deny
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary inline-flex items-center gap-1 text-xs"
+                        disabled={busy}
+                        onClick={() => void decide(run, true)}
+                      >
+                        <CheckCircle className="h-3.5 w-3.5" /> Approve
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-ink-subtle">Only an administrator can decide.</span>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                <div>
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Agent workflow</h3>
+                  <ol className="space-y-1.5">
+                    {workflow.steps.map((step, index) => (
+                      <li key={`${run.id}-${step.name}-${index}`} className="flex items-start gap-2 text-[11px]">
+                        <span className={step.status === "FAILED" ? "text-danger" : step.status === "WAITING" ? "text-warning" : "text-success"}>
+                          {step.status === "FAILED" ? "×" : step.status === "WAITING" ? "…" : "✓"}
+                        </span>
+                        <span>
+                          <span className="font-medium text-ink">{step.name}</span>
+                          <span className="text-ink-muted"> — {step.details}</span>
+                        </span>
+                      </li>
+                    ))}
+                    {workflow.current_step !== "completed" ? (
+                      <li className="text-[11px] text-warning">Current step: {workflow.current_step}</li>
+                    ) : null}
+                  </ol>
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Observed findings</h3>
+                    {workflow.findings.length ? (
+                      <ul className="list-inside list-disc space-y-1 text-[11px] text-ink-muted">
+                        {workflow.findings.map((finding, index) => <li key={`${run.id}-finding-${index}`}>{finding}</li>)}
+                      </ul>
+                    ) : <p className="text-[11px] text-ink-subtle">No observations recorded.</p>}
+                  </div>
+                  <div>
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Root-cause hypotheses</h3>
+                    {workflow.root_cause_hypotheses.length ? (
+                      <ul className="space-y-1 text-[11px] text-ink-muted">
+                        {workflow.root_cause_hypotheses.map((hypothesis, index) => (
+                          <li key={`${run.id}-hypothesis-${index}`}>
+                            <span className="text-ink">{hypothesis.hypothesis}</span>
+                            <span className="ml-1 text-ink-subtle">
+                              (hypothesis, {Math.round(hypothesis.confidence * 100)}%)
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="text-[11px] text-ink-subtle">No hypothesis was returned.</p>}
+                  </div>
+                  {workflow.recovery_result ? (
+                    <div className="rounded bg-surface-overlay p-2 text-[11px]">
+                      <strong className="text-ink">Recovery result: </strong>
+                      <span className="text-ink-muted">
+                        {String(workflow.recovery_result.summary ?? workflow.recovery_result.status ?? "Unavailable")}
+                      </span>
+                    </div>
+                  ) : null}
+                  {workflow.verification ? (
+                    <div className="rounded bg-surface-overlay p-2 text-[11px]">
+                      <strong className="text-ink">Verification: </strong>
+                      <span className="text-ink-muted">
+                        {String(workflow.verification.summary ?? workflow.verification.status ?? "Not reported")}
+                      </span>
+                    </div>
+                  ) : null}
+                  {workflow.evidence_warnings.map((warning, index) => (
+                    <p key={`${run.id}-warning-${index}`} className="text-[10px] text-warning">{warning}</p>
+                  ))}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -13,6 +13,7 @@ from app.schemas.risk import ExplainRiskRequest, ExplainRiskResponse
 from app.services.copilot_service import copilot_service
 from app.services.foundation_service import foundation_ai_service
 from app.services.infra_generator_service import infra_generator_service
+from app.services.incident_investigation_service import incident_investigation_service
 from app.services.rag_service import rag_service
 from app.services.risk_explainer_service import risk_explainer_service
 from app.core.logging import get_logger
@@ -78,4 +79,4 @@ async def explain_risk(payload: ExplainRiskRequest) -> ExplainRiskResponse:
 
 @router.post("/investigate-incident", response_model=InvestigateIncidentResponse)
 async def investigate_incident(payload: InvestigateIncidentRequest) -> InvestigateIncidentResponse:
-    return await foundation_ai_service.investigate_incident(payload)
+    return await incident_investigation_service.investigate(payload)

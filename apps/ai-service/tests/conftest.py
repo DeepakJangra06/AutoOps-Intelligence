@@ -13,6 +13,8 @@ from app.main import create_app
 from app.services.copilot_service import copilot_service
 from app.services.foundation_service import foundation_ai_service
 from app.services.infra_generator_service import infra_generator_service
+from app.services.incident_investigation_service import incident_investigation_service
+from app.services.agentic_healing_workflow import agentic_healing_workflow
 from app.services.llm_service import LLMService, llm_service
 from app.services.risk_explainer_service import risk_explainer_service
 
@@ -24,6 +26,8 @@ def _refresh_runtime(settings: Settings) -> None:
     foundation_ai_service.llm = llm_service
     copilot_service.llm = llm_service
     infra_generator_service.llm = llm_service
+    incident_investigation_service.llm = llm_service
+    agentic_healing_workflow.llm = llm_service
     risk_explainer_service.llm = llm_service
 
 
@@ -32,6 +36,7 @@ def settings_no_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("OPENAI_API_KEY", "")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setenv("AI_SERVICE_ENV", "test")
+    monkeypatch.setenv("AGENTIC_HEALING_INTERNAL_TOKEN", "test-agentic-internal-token")
     get_settings.cache_clear()
     settings = get_settings()
     _refresh_runtime(settings)
@@ -44,6 +49,7 @@ def settings_with_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setenv("AI_SERVICE_ENV", "test")
+    monkeypatch.setenv("AGENTIC_HEALING_INTERNAL_TOKEN", "test-agentic-internal-token")
     get_settings.cache_clear()
     settings = get_settings()
     _refresh_runtime(settings)
@@ -116,6 +122,52 @@ class FakeLLMService(LLMService):
                     }
                 )
 
+            if "incident investigator" in system_prompt.lower():
+                return json.dumps(
+                    {
+                        "summary": "The API incident coincides with elevated error and restart telemetry.",
+                        "severity": "HIGH",
+                        "confidence": 0.68,
+                        "uncertainty": "The supplied sample is limited and container events are incomplete.",
+                        "possible_root_causes": [
+                            {
+                                "hypothesis": "A recent deployment may have introduced a startup regression.",
+                                "supporting_evidence": [],
+                                "confidence": 0.3,
+                                "status": "hypothesis",
+                            }
+                        ],
+                        "recommended_recovery_actions": [
+                            "Review the latest deployment and consider rollback if the error rate persists."
+                        ],
+                        "verification_steps": [
+                            "Compare 5xx rate and pod restart counts after the operator-selected recovery."
+                        ],
+                    }
+                )
+
+            if "Root Cause Analysis Agent" in system_prompt:
+                return json.dumps(
+                    {
+                        "hypotheses": [
+                            {
+                                "hypothesis": "The service may be restarting during startup.",
+                                "supporting_evidence": [],
+                                "confidence": 0.3,
+                            }
+                        ]
+                    }
+                )
+
+            if "Recovery Planning Agent" in system_prompt:
+                return json.dumps(
+                    {
+                        "action": "RESTART_CONTAINER",
+                        "reason": "The incident reports repeated container restarts.",
+                        "target": "payments-api",
+                    }
+                )
+
             return json.dumps(
                 {
                     "answer": f"[copilot-ack] {user_prompt[:120]}",
@@ -133,10 +185,14 @@ def client_with_fake_llm(settings_with_key: Settings) -> TestClient:
     original_foundation_llm = foundation_ai_service.llm
     original_copilot_llm = copilot_service.llm
     original_infra_llm = infra_generator_service.llm
+    original_incident_llm = incident_investigation_service.llm
+    original_agentic_llm = agentic_healing_workflow.llm
     original_risk_llm = risk_explainer_service.llm
     foundation_ai_service.llm = fake
     copilot_service.llm = fake
     infra_generator_service.llm = fake
+    incident_investigation_service.llm = fake
+    agentic_healing_workflow.llm = fake
     risk_explainer_service.llm = fake
 
     app = create_app()
@@ -147,6 +203,8 @@ def client_with_fake_llm(settings_with_key: Settings) -> TestClient:
     foundation_ai_service.llm = original_foundation_llm
     copilot_service.llm = original_copilot_llm
     infra_generator_service.llm = original_infra_llm
+    incident_investigation_service.llm = original_incident_llm
+    agentic_healing_workflow.llm = original_agentic_llm
     risk_explainer_service.llm = original_risk_llm
 
 

@@ -7,6 +7,7 @@ Dedicated Python FastAPI microservice for AutoOps Intelligence LLM capabilities:
 - Infrastructure generation guidance
 - Deployment risk explanation
 - Incident investigation
+- Agentic self-healing workflows with LangGraph
 
 Deployment risk explanation is integrated with the ML prediction flow. Copilot/RAG/LangGraph functionality continues to evolve independently.
 
@@ -14,7 +15,7 @@ Deployment risk explanation is integrated with the ML prediction flow. Copilot/R
 
 - Python 3.12+
 - FastAPI + Uvicorn
-- LangChain + LangChain-OpenAI
+- LangChain + LangChain-OpenAI + LangGraph
 - Pydantic Settings + python-dotenv
 - OpenAI as the initial LLM provider
 
@@ -27,8 +28,8 @@ apps/ai-service/
 │   ├── core/          # config, logging, exceptions
 │   ├── routes/        # /api/ai/*
 │   ├── schemas/       # Pydantic request/response models
-│   ├── services/      # LLM + foundation handlers
-│   └── agents/        # agent scaffolds (LangGraph later)
+│   ├── services/      # LLM, incident investigation, and LangGraph workflow
+│   └── agents/        # agent scaffolds
 ├── tests/
 ├── requirements.txt
 ├── Dockerfile
@@ -46,6 +47,8 @@ apps/ai-service/
 | `POST` | `/api/ai/generate-infrastructure` | **AI Infrastructure Generator** — generates validated Dockerfile, `docker-compose.yml`, Kubernetes manifests (`Deployment`, `Service`, `ConfigMap`, `Secret` template), and GitHub Actions CI/CD workflow from verified repository metadata |
 | `POST` | `/api/ai/explain-risk` | Explain an authoritative ML risk prediction with separated observed evidence, LLM hypotheses, tests, and rollout precautions |
 | `POST` | `/api/ai/investigate-incident` | Incident investigation foundation |
+| `POST` | `/api/agentic-healing/runs` | Start an authenticated, simulation-first LangGraph recovery run |
+| `POST` | `/api/agentic-healing/runs/{run_id}/approval` | Resume a workflow with a human approval decision |
 | `POST` | `/api/rag/index` | **RAG Indexing** — filter, chunk, embed, and store repository files in ChromaDB (supports `forceReindex`) |
 | `POST` | `/api/rag/retrieve` | **RAG Retrieval** — semantic similarity search scoped to a single `projectId` |
 | `DELETE` | `/api/rag/index` | Delete all vectors for a project |
@@ -118,6 +121,11 @@ Compose image build context uses `infrastructure/docker/ai-service.Dockerfile`.
 - The Express API passes the saved ML output and feature snapshot to `/api/ai/explain-risk` when risk details are requested.
 - ML failure probability, risk category, model version, and policy decision remain authoritative; LLM output is limited to narrative and recommendations.
 - If the AI service is unavailable, the API still returns the prediction and reports why the explanation is unavailable.
+- Recovery runs are created through the authenticated Express API and persisted in the existing self-healing audit table. All proposed recovery actions require administrator approval.
+- LangGraph approval checkpoints currently live in process memory. If the AI service restarts while approval is pending, resuming fails closed; the API records the failed run and an administrator must start a new workflow.
+- Set the same randomly generated `AGENTIC_HEALING_INTERNAL_TOKEN` in the API and AI-service environments. `AGENTIC_HEALING_SIMULATION_MODE` defaults to `true`; no cluster mutation occurs in simulation.
+- The current repository has no live container restart, deployment rollback, service scaling, or notification adapters. Disabling simulation therefore fails closed and records/escalates the unavailable adapter instead of claiming recovery.
+- `AGENTIC_HEALING_MAX_REPLICAS` defaults to `10` and bounds any scale proposal.
 - Existing ML prediction and training remain the source of truth; the LLM does not recalculate scores or feature importance.
 
 ## Environment variables
@@ -132,3 +140,5 @@ Compose image build context uses `infrastructure/docker/ai-service.Dockerfile`.
 | `AI_SERVICE_PORT` | `8001` | Listen port |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:4000` | Allowed origins |
+| `AGENTIC_HEALING_INTERNAL_TOKEN` | _(empty)_ | Shared API/AI-service authentication secret; required for workflow endpoints |
+| `AGENTIC_HEALING_EXECUTOR_URL` | `http://localhost:4000/api/internal/agentic-healing` | Internal API executor and verification endpoints |

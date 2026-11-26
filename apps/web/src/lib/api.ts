@@ -25,6 +25,8 @@ import type {
   SelfHealingRuleConfig,
   SelfHealingEventRecord,
   SelfHealingEvaluationResult,
+  AgenticHealingApprovalInput,
+  AgenticHealingStartRequest,
   RollbackTrigger,
   RollbackEventStatus,
   RollbackEventRecord,
@@ -34,6 +36,8 @@ import type {
   CopilotChatResponse,
   CopilotConversationSummary,
   CopilotConversationDetail,
+  IncidentInvestigationReport,
+  IncidentInvestigationRequest,
 } from "@autoops/shared-types";
 
 
@@ -332,6 +336,31 @@ export const healingApi = {
       body: JSON.stringify(rules),
     });
   },
+
+  listAgenticRuns(projectId: string) {
+    return apiRequest<SelfHealingEventRecord[]>(
+      `/api/projects/${projectId}/healing/agentic-runs`,
+      { method: "GET" },
+    );
+  },
+
+  startAgenticRun(projectId: string, input: AgenticHealingStartRequest) {
+    return apiRequest<SelfHealingEventRecord>(
+      `/api/projects/${projectId}/healing/agentic-runs`,
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  },
+
+  decideAgenticRun(
+    projectId: string,
+    runId: string,
+    input: AgenticHealingApprovalInput,
+  ) {
+    return apiRequest<SelfHealingEventRecord>(
+      `/api/projects/${projectId}/healing/agentic-runs/${encodeURIComponent(runId)}/approval`,
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  },
 };
 
 export const rollbackApi = {
@@ -383,6 +412,15 @@ export const aiApi = {
   },
 };
 
+export const incidentApi = {
+  investigate(input: IncidentInvestigationRequest) {
+    return apiRequest<IncidentInvestigationReport>("/api/incidents/investigate", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+};
+
 export type {
   CreateDeploymentInput,
   Deployment,
@@ -411,6 +449,8 @@ export type {
   CopilotChatResponse,
   CopilotConversationSummary,
   CopilotConversationDetail,
+  IncidentInvestigationReport,
+  IncidentInvestigationRequest,
 };
 
 

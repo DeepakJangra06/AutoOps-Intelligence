@@ -11,6 +11,7 @@ const titles: Record<string, string> = {
   "/risk": "Risk Prediction",
   "/infrastructure": "Infrastructure Generator",
   "/monitoring": "Monitoring",
+  "/incidents": "Incident Investigation",
   "/healing": "Self-Healing Events",
   "/copilot": "AI DevOps Copilot",
   "/settings": "Settings",

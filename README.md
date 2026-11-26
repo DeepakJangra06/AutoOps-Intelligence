@@ -2,8 +2,7 @@
 
 **AI-Powered Predictive and Self-Healing DevOps Automation Platform**
 
-Monorepo scaffold with independently runnable frontend, API, and ML service.  
-**No business logic yet** — health endpoints and tooling only.
+Monorepo with independently runnable React, API, ML, and AI services, including deployment-risk prediction, incident investigation, and simulation-first agentic self-healing.
 
 ## Structure
 
@@ -13,7 +12,7 @@ autoops-intelligence/
 │   ├── web/          # React + Vite + Tailwind
 │   ├── api/          # Node.js + Express + TypeScript
 │   ├── ml-service/   # Python + FastAPI (risk ML)
-│   └── ai-service/   # Python + FastAPI + LangChain (LLM foundation)
+│   └── ai-service/   # Python + FastAPI + LangChain/LangGraph
 ├── packages/
 │   ├── shared-types/ # Shared TypeScript types
 │   └── config/       # Shared TS base config
@@ -53,7 +52,17 @@ py -3 -m venv .venv
 # python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cd ../..
+
+# AI service virtualenv
+cd apps/ai-service
+py -3 -m venv .venv
+# Windows:
+.venv\Scripts\activate
+pip install -r requirements.txt
+cd ../..
 ```
+
+For agentic recovery, set the same generated `AGENTIC_HEALING_INTERNAL_TOKEN` in the root/API and AI-service environments. Recovery simulation defaults to enabled. Live recovery is blocked until concrete runtime adapters are configured.
 
 ## Run each service independently
 

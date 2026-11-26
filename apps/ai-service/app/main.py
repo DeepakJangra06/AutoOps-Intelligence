@@ -54,8 +54,7 @@ def create_app() -> FastAPI:
         description=(
             "Dedicated AI microservice for AutoOps Intelligence: "
             "Copilot chat, repository analysis, infrastructure guidance, "
-            "risk explanation, and incident investigation. "
-            "Foundation phase — endpoints are wired and validated; full agentic features follow later."
+            "risk explanation, incident investigation, and controlled LangGraph recovery workflows."
         ),
         version=__version__,
         lifespan=lifespan,

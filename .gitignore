@@ -57,3 +57,4 @@ override.tf.json
 
 # Generated local artifacts
 .autoops-cache/
+apps/ai-service/data/

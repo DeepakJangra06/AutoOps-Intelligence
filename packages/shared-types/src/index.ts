@@ -361,6 +361,8 @@ export interface ProjectHealthSummary {
 export type HealingAction =
   | "RESTART_CONTAINER"
   | "ROLLBACK_DEPLOYMENT"
+  | "SCALE_SERVICE"
+  | "NOTIFY_ADMIN"
   | "SCALE_UP"
   | "SCALE_DOWN"
   | "MARK_DEPLOYMENT_UNHEALTHY"
@@ -374,11 +376,71 @@ export type HealingTriggerType =
   | "MEMORY_USAGE";
 
 export type HealingEventStatus =
+  | "PENDING_APPROVAL"
   | "PENDING"
   | "EXECUTING"
+  | "RECOVERY_EXECUTING"
+  | "SIMULATED"
   | "COMPLETED"
+  | "DENIED"
   | "FAILED"
   | "SKIPPED";
+
+export type AgenticHealingStatus =
+  | "RUNNING"
+  | "PENDING_APPROVAL"
+  | "SIMULATED"
+  | "COMPLETED"
+  | "DENIED"
+  | "FAILED";
+
+export interface AgenticRecoveryProposal {
+  action: "RESTART_CONTAINER" | "ROLLBACK_DEPLOYMENT" | "SCALE_SERVICE" | "NOTIFY_ADMIN";
+  reason: string;
+  target?: string | null;
+  desired_replicas?: number | null;
+}
+
+export interface AgenticWorkflowStep {
+  name: string;
+  status: "COMPLETED" | "WAITING" | "SKIPPED" | "FAILED";
+  details: string;
+}
+
+export interface AgenticHealingWorkflowSnapshot {
+  run_id: string;
+  project_id: string;
+  status: AgenticHealingStatus;
+  current_step: string;
+  steps: AgenticWorkflowStep[];
+  findings: string[];
+  evidence_warnings: string[];
+  root_cause_hypotheses: Array<{
+    hypothesis: string;
+    supporting_evidence: string[];
+    confidence: number;
+    status: "hypothesis";
+  }>;
+  proposed_action: AgenticRecoveryProposal | null;
+  approval_required: boolean;
+  approval_status: "NOT_REQUIRED" | "PENDING" | "APPROVED" | "DENIED";
+  recovery_result?: Record<string, unknown> | null;
+  verification?: Record<string, unknown> | null;
+  audit_log: string[];
+  simulation_mode: boolean;
+  escalation_required: boolean;
+}
+
+export interface AgenticHealingStartRequest {
+  incidentSummary: string;
+  affectedService: string;
+  applicationLogs: string[];
+}
+
+export interface AgenticHealingApprovalInput {
+  approved: boolean;
+  reason?: string;
+}
 
 export interface SelfHealingRuleConfig {
   id: string;
@@ -405,6 +467,7 @@ export interface SelfHealingEventRecord {
     mode: "SAFE_SIMULATION" | "PRODUCTION";
     auditLog: string[];
     skippedReason?: string;
+    agenticWorkflow?: AgenticHealingWorkflowSnapshot;
   } | null;
   createdAt: string;
   completedAt?: string | null;
@@ -502,6 +565,89 @@ export interface CopilotChatResponse {
   warnings: string[];
   model: string;
   createdAt: string;
+}
+
+export type IncidentSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+
+export interface IncidentInvestigationRequest {
+  projectId: string;
+  incidentSummary: string;
+  affectedService?: string;
+  occurredAt?: string;
+  symptoms: string[];
+  applicationLogs: string[];
+  dockerContainerStatus: string[];
+  kubernetesPodStatus: string[];
+  deploymentId?: string;
+}
+
+export interface IncidentDeploymentEvidence {
+  id: string;
+  version: string;
+  status: string;
+  startedAt: string;
+  riskPercentage: number;
+  failureReason: string | null;
+  failedSteps: string[];
+}
+
+export interface IncidentEvidenceSnapshot {
+  projectId: string;
+  projectName: string;
+  incidentSummary: string;
+  affectedService: string;
+  occurredAt: string | null;
+  observedSymptoms: string[];
+  anomalies: string[];
+  metrics: {
+    health: {
+      healthScore: number;
+      errorRate: number;
+      latencyMs: number;
+      cpuUsagePercent: number;
+      memoryUsagePercent: number;
+      containerRestarts: number;
+      isMock: boolean;
+      timestamp: string;
+    } | null;
+    prometheus: {
+      http4xxErrorsTotal: number;
+      http5xxErrorsTotal: number;
+      requestCountTotal: number;
+      containerRestartsTotal: number;
+      isMock: boolean;
+    } | null;
+  };
+  logEvidence: string[];
+  dockerContainerStatus: string[];
+  kubernetesPodStatus: string[];
+  deploymentHistory: IncidentDeploymentEvidence[];
+  previousIncidents: Array<Record<string, unknown>>;
+  sourceAvailability: Record<string, string>;
+  warnings: string[];
+}
+
+export interface IncidentRootCauseHypothesis {
+  hypothesis: string;
+  supportingEvidence: string[];
+  confidence: number;
+  status: "hypothesis";
+}
+
+export interface IncidentInvestigationReport {
+  incidentSummary: string;
+  severity: IncidentSeverity;
+  affectedService: string;
+  observedSymptoms: string[];
+  relevantLogEvidence: string[];
+  possibleRootCauses: IncidentRootCauseHypothesis[];
+  confidence: number;
+  uncertainty: string;
+  recommendedRecoveryActions: string[];
+  verificationSteps: string[];
+  evidence: IncidentEvidenceSnapshot;
+  warnings: string[];
+  model: string;
 }
 
 

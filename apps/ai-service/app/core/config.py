@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     openai_timeout_seconds: float = Field(default=60.0, alias="OPENAI_TIMEOUT_SECONDS")
     openai_max_retries: int = Field(default=2, alias="OPENAI_MAX_RETRIES")
 
+    agentic_healing_internal_token: str = Field(
+        default="",
+        alias="AGENTIC_HEALING_INTERNAL_TOKEN",
+        description="Shared secret for authenticated API-to-AI workflow calls",
+    )
+    agentic_healing_executor_url: str = Field(
+        default="http://localhost:4000/api/internal/agentic-healing",
+        alias="AGENTIC_HEALING_EXECUTOR_URL",
+    )
+
     # RAG / ChromaDB settings
     chroma_persist_dir: str = Field(
         default="./data/chroma",

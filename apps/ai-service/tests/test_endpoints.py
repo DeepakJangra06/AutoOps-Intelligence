@@ -174,22 +174,53 @@ def test_explain_risk_omits_narrative_that_changes_ml_risk(client_with_fake_llm:
 
 
 def test_investigate_incident_success(client_with_fake_llm: TestClient) -> None:
+    client_with_fake_llm.fake_llm.response_text = (
+        '{"summary":"The failure began alongside elevated error and restart telemetry.",'
+        '"severity":"HIGH","confidence":0.68,'
+        '"uncertainty":"The supplied sample is limited.",'
+        '"possible_root_causes":['
+        '{"hypothesis":"The deployment may have introduced a startup regression.",'
+        '"supporting_evidence":["error_rate=12%"],"confidence":0.62},'
+        '{"hypothesis":"A separate service issue may be contributing.",'
+        '"supporting_evidence":[],"confidence":0.9}],'
+        '"recommended_recovery_actions":["Review the latest deployment."],'
+        '"verification_steps":["Compare the error rate after operator action."]}'
+    )
     response = client_with_fake_llm.post(
         "/api/ai/investigate-incident",
         json={
             "project_id": "proj_1",
             "incident_summary": "Error rate spiked after deployment",
+            "affected_service": "payments-api",
             "symptoms": ["high_error_rate", "pod_restarts"],
-            "metrics": {"error_rate": 0.12, "cpu_percent": 88},
-            "recent_events": ["deployment dep_9 SUCCESS", "healing evaluate triggered"],
+            "observed_evidence": ["error_rate=12%", "deployment v2 started at 10:00"],
+            "metrics": {"error_rate": 12, "cpu_percent": 88},
+            "log_evidence": ["ERROR upstream timeout after deployment v2"],
+            "docker_container_status": ["api-1: running, 3 restarts"],
+            "kubernetes_pod_status": ["api-7d9f: CrashLoopBackOff"],
+            "deployment_history": [{"version": "v2", "status": "SUCCESS"}],
+            "previous_incidents": [{"type": "deployment", "status": "ROLLED_BACK"}],
+            "source_availability": {
+                "prometheus": "available",
+                "application_logs": "operator_provided",
+            },
         },
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["foundation"] is True
-    assert isinstance(body["likely_causes"], list)
-    assert len(body["likely_causes"]) >= 1
-    assert isinstance(body["recommended_actions"], list)
+    assert body["foundation"] is False
+    assert body["severity"] == "HIGH"
+    assert body["affected_service"] == "payments-api"
+    assert body["observed_symptoms"] == ["high_error_rate", "pod_restarts"]
+    assert body["relevant_log_evidence"] == ["ERROR upstream timeout after deployment v2"]
+    assert body["possible_root_causes"][0]["status"] == "hypothesis"
+    assert body["possible_root_causes"][0]["supporting_evidence"] == ["error_rate=12%"]
+    assert body["possible_root_causes"][0]["confidence"] == 0.62
+    assert body["possible_root_causes"][1]["supporting_evidence"] == []
+    assert body["possible_root_causes"][1]["confidence"] <= 0.35
+    assert body["recommended_recovery_actions"][0].startswith("Recommendation only; not executed:")
+    assert body["verification_steps"][0].startswith("Operator verification:")
+    assert any("lacks a verifiable evidence citation" in warning for warning in body["warnings"])
 
 
 def test_investigate_incident_requires_key(client: TestClient) -> None:
@@ -202,6 +233,40 @@ def test_investigate_incident_requires_key(client: TestClient) -> None:
     )
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "CONFIGURATION_ERROR"
+
+
+def test_incident_report_filters_unobserved_log_and_confirmation_claims(
+    client_with_fake_llm: TestClient,
+) -> None:
+    client_with_fake_llm.fake_llm.response_text = (
+        '{"summary":"The root cause is a database outage.",'
+        '"severity":"CRITICAL","confidence":0.99,"uncertainty":"None.",'
+        '"possible_root_causes":[{"hypothesis":"The database outage is confirmed.",'
+        '"supporting_evidence":["Database refused connection"],"confidence":0.99}],'
+        '"recommended_recovery_actions":["Restart the database."],'
+        '"verification_steps":["Check readiness."]}'
+    )
+    response = client_with_fake_llm.post(
+        "/api/ai/investigate-incident",
+        json={
+            "project_id": "proj_1",
+            "incident_summary": "Checkout requests are failing",
+            "affected_service": "checkout",
+            "symptoms": ["elevated 5xx"],
+            "observed_evidence": ["HTTP 5xx error rate is 12%."],
+            "log_evidence": ["ERROR upstream timeout"],
+            "source_availability": {"prometheus": "available"},
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "root cause is a database outage" not in body["incident_summary"].lower()
+    assert body["relevant_log_evidence"] == ["ERROR upstream timeout"]
+    assert body["possible_root_causes"][0]["status"] == "hypothesis"
+    assert body["possible_root_causes"][0]["supporting_evidence"] == []
+    assert body["possible_root_causes"][0]["confidence"] <= 0.35
+    assert any("Removed root-cause evidence citations" in item for item in body["warnings"])
 
 
 def test_all_foundation_routes_registered(client: TestClient) -> None:
