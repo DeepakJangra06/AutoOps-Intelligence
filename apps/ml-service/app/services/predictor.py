@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import joblib
 import numpy as np
 import pandas as pd
 
 from app.features.engineering import extract_features_df
-from app.schemas.risk import RiskPredictionInput, RiskPredictionOutput
+from app.schemas.risk import (
+    PolicyThresholds,
+    RelevantFeatureInfo,
+    RiskPredictionInput,
+    RiskPredictionOutput,
+)
+from app.services.policy import classify_risk, load_policy_thresholds
 from app.services.trainer import ModelTrainer
 
 
@@ -71,28 +77,60 @@ class RiskPredictorService:
         risk_score = round(float(np.clip(prob_failure, 0.0, 1.0)), 2)
         risk_percentage = int(round(risk_score * 100))
 
-        # Risk levels & Recommendations
-        if risk_percentage <= 30:
-            risk_level = "LOW"
-            recommendation = "AUTOMATIC_DEPLOYMENT"
-        elif risk_percentage <= 70:
-            risk_level = "MEDIUM"
-            recommendation = "MANUAL_APPROVAL"
-        else:
-            risk_level = "HIGH"
-            recommendation = "BLOCK_DEPLOYMENT"
+        low_max, medium_max = load_policy_thresholds()
+        risk_level, recommendation = classify_risk(risk_percentage, low_max, medium_max)
 
         # Confidence: distance from uncertain 0.5 decision threshold normalized to 0.5 - 1.0 range
         confidence = round(0.5 + abs(risk_score - 0.5), 2)
 
+        relevant_features = self._extract_relevant_features(features_df)
+
         return RiskPredictionOutput(
+            failure_probability=risk_score,
             risk_score=risk_score,
             risk_percentage=risk_percentage,
             risk_level=risk_level,
             recommendation=recommendation,
             confidence=confidence,
             model_version=self.version,
+            features=raw_dict,
+            relevant_features=relevant_features,
+            policy_thresholds=PolicyThresholds(low_max=low_max, medium_max=medium_max),
         )
+
+    def _extract_relevant_features(self, features_df: pd.DataFrame) -> List[RelevantFeatureInfo]:
+        """Return model input features with real estimator importances when the model exposes them.
+
+        Importance is omitted (None) when the loaded estimator does not provide
+        `feature_importances_` or `coef_`. Values are never invented.
+        """
+        engineered_columns = list(features_df.columns)
+        row = features_df.iloc[0]
+
+        importances_map: Dict[str, float] = {}
+        raw_importances = None
+        if hasattr(self.model, "feature_importances_"):
+            raw_importances = np.asarray(self.model.feature_importances_, dtype=float)
+        elif hasattr(self.model, "coef_"):
+            coef = np.asarray(self.model.coef_, dtype=float)
+            raw_importances = np.abs(coef[0] if coef.ndim > 1 else coef)
+
+        if raw_importances is not None and len(raw_importances) == len(engineered_columns):
+            total = float(np.sum(raw_importances))
+            if total > 0:
+                for col, val in zip(engineered_columns, raw_importances):
+                    importances_map[col] = round(float(val / total), 4)
+
+        items: List[RelevantFeatureInfo] = []
+        for col in engineered_columns:
+            items.append(
+                RelevantFeatureInfo(
+                    name=col,
+                    value=round(float(row[col]), 6),
+                    importance=importances_map.get(col),
+                )
+            )
+        return items
 
 
 predictor_service = RiskPredictorService()

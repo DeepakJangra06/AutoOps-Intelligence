@@ -32,15 +32,21 @@ enum DeploymentStatus {
   ROLLED_BACK
 }
 
+enum CopilotMessageRole {
+  USER
+  ASSISTANT
+}
+
 model User {
-  id           String    @id @default(cuid())
-  name         String
-  email        String    @unique
-  passwordHash String
-  role         Role      @default(DEVELOPER)
-  projects     Project[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                   String                @id @default(cuid())
+  name                 String
+  email                String                @unique
+  passwordHash         String
+  role                 Role                  @default(DEVELOPER)
+  projects             Project[]
+  copilotConversations CopilotConversation[]
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   @@map("users")
 }
@@ -63,6 +69,7 @@ model Project {
   healthRecords        ApplicationHealth[]
   healingEvents        SelfHealingEvent[]
   rollbackEvents       RollbackEvent[]
+  copilotConversations CopilotConversation[]
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
 
@@ -176,6 +183,38 @@ model RollbackEvent {
   completedAt              DateTime?
 
   @@map("rollback_events")
+}
+
+model CopilotConversation {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  title     String
+  messages  CopilotMessage[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([projectId])
+  @@map("copilot_conversations")
+}
+
+model CopilotMessage {
+  id               String              @id @default(cuid())
+  conversationId   String
+  conversation     CopilotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role             CopilotMessageRole
+  content          String
+  relevantFiles    String[]            @default([])
+  suggestedActions String[]            @default([])
+  warnings         String[]            @default([])
+  model            String?
+  createdAt        DateTime            @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("copilot_messages")
 }
 
 

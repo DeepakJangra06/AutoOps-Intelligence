@@ -1,7 +1,7 @@
 {
   "model_version": "v_eval_benchmark",
   "best_model_name": "LogisticRegression",
-  "trained_at": "2026-09-01T10:24:40.474047+00:00",
+  "trained_at": "2026-11-26T10:43:40.990088+00:00",
   "uses_scaled_features": true,
   "feature_names": [
     "files_changed",

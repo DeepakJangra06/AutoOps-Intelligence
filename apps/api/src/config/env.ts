@@ -14,6 +14,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
   ML_SERVICE_URL: z.string().url().default("http://localhost:8000"),
+  AI_SERVICE_URL: z.string().url().default("http://localhost:8001"),
+  AI_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   DATABASE_URL: z
     .string()
     .min(1, "DATABASE_URL is required")
@@ -29,6 +31,8 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   GITHUB_TOKEN: z.string().optional().default(""),
   DEPLOYMENT_MODE: z.enum(["local", "production"]).default("local"),
+  RISK_LOW_MAX: z.coerce.number().int().min(0).max(99).default(30),
+  RISK_MEDIUM_MAX: z.coerce.number().int().min(1).max(100).default(70),
 });
 
 const parsed = envSchema.safeParse(process.env);

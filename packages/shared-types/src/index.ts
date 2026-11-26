@@ -1,4 +1,4 @@
-export type ServiceName = "web" | "api" | "ml-service";
+export type ServiceName = "web" | "api" | "ml-service" | "ai-service";
 
 export interface HealthResponse {
   status: "ok" | "degraded" | "error";
@@ -126,6 +126,15 @@ export interface GeneratedFile {
   validationIssues: InfrastructureValidationIssue[];
 }
 
+export type InfrastructureGenerationMode = "template" | "ai";
+
+export interface InfrastructureDecision {
+  area: string;
+  decision: string;
+  evidence: string;
+  reason: string;
+}
+
 export interface InfrastructureGenerationRecord {
   id: string;
   projectId: string;
@@ -136,6 +145,13 @@ export interface InfrastructureGenerationRecord {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  mode?: InfrastructureGenerationMode;
+  model?: string;
+  guidance?: string;
+  decisions?: InfrastructureDecision[];
+  recommendations?: string[];
+  warnings?: string[];
+  reviewRequired?: boolean;
 }
 
 export interface GenerateInfrastructureOptions {
@@ -145,6 +161,8 @@ export interface GenerateInfrastructureOptions {
   cloudProvider?: "aws" | "gcp" | "azure" | "generic";
   includeDatabase?: boolean;
   databaseType?: "postgresql" | "mysql" | "mongodb" | "redis" | null;
+  mode?: InfrastructureGenerationMode;
+  requirements?: string;
 }
 
 export type DeploymentStatus =
@@ -226,6 +244,7 @@ export interface DeploymentRiskPrediction {
   id: string;
   deploymentId: string;
   riskScore: number;
+  failureProbability: number;
   riskPercentage: number;
   riskLevel: RiskLevel;
   recommendation: RiskRecommendation;
@@ -235,10 +254,42 @@ export interface DeploymentRiskPrediction {
   createdAt: string;
 }
 
+export interface RelevantFeatureInfo {
+  name: string;
+  value: number;
+  /** Present only when the trained estimator exposes real importances. Never LLM-estimated. */
+  importance?: number | null;
+}
+
+export interface PolicyThresholds {
+  lowMax: number;
+  mediumMax: number;
+}
+
 export interface RiskContributingFactor {
   name: string;
-  impact: number;
+  /** Real model importance when available; null when the model does not expose weights. */
+  impact: number | null;
   explanation: string;
+  source: "model_importance" | "observed_telemetry";
+}
+
+export interface RiskFactorExplanation {
+  factor: string;
+  evidence: string;
+  impactDirection: "increases_risk" | "reduces_risk" | "neutral";
+  isObservedEvidence: boolean;
+}
+
+export interface RiskLlmExplanation {
+  explanation: string;
+  observedEvidence: string[];
+  llmHypotheses: string[];
+  contributingFactors: RiskFactorExplanation[];
+  suggestedTests: string[];
+  deploymentPrecautions: string[];
+  warnings: string[];
+  model: string;
 }
 
 export interface HistoricalRiskPoint {
@@ -252,9 +303,13 @@ export interface HistoricalRiskPoint {
 export interface DeploymentRiskDetails {
   prediction: DeploymentRiskPrediction;
   contributingFactors: RiskContributingFactor[];
+  relevantFeatures: RelevantFeatureInfo[];
+  policyThresholds: PolicyThresholds;
   confidence: number;
   recommendation: RiskRecommendation;
   historicalRisk: HistoricalRiskPoint[];
+  llmExplanation: RiskLlmExplanation | null;
+  explanationUnavailableReason?: string | null;
 }
 
 export interface ApplicationHealthRecord {
@@ -399,6 +454,54 @@ export interface RollbackExecutionResult {
   targetStableDeploymentId?: string | null;
   targetStableVersion?: string | null;
   message: string;
+}
+
+export type CopilotMessageRole = "user" | "assistant";
+
+export interface CopilotChatRequest {
+  projectId?: string | null;
+  conversationId?: string | null;
+  userMessage: string;
+}
+
+export interface CopilotChatMessage {
+  id: string;
+  conversationId: string;
+  role: CopilotMessageRole;
+  content: string;
+  relevantFiles: string[];
+  suggestedActions: string[];
+  warnings: string[];
+  model?: string | null;
+  createdAt: string;
+}
+
+export interface CopilotConversationSummary {
+  id: string;
+  projectId?: string | null;
+  projectName?: string | null;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount?: number;
+}
+
+export interface CopilotConversationDetail {
+  conversation: CopilotConversationSummary;
+  messages: CopilotChatMessage[];
+}
+
+export interface CopilotChatResponse {
+  conversationId: string;
+  messageId: string;
+  projectId?: string | null;
+  title: string;
+  answer: string;
+  relevantFiles: string[];
+  suggestedActions: string[];
+  warnings: string[];
+  model: string;
+  createdAt: string;
 }
 
 

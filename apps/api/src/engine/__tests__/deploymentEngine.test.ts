@@ -58,12 +58,35 @@ describe("Deployment Pipeline Runner", () => {
     assert.equal(result.pipelineSteps[5].status, "PENDING"); // Step 6 Build Docker Image
   });
 
+  test("honors the ML policy action and preserves its risk percentage", async () => {
+    const medium = await runner.executePipeline("QUEUED", [], {
+      mode: "local",
+      policyRecommendation: "MANUAL_APPROVAL",
+      mlRiskPercentage: 58,
+    });
+    assert.equal(medium.status, "APPROVAL_REQUIRED");
+    assert.equal(medium.riskScore, 58);
+
+    const high = await runner.executePipeline("QUEUED", [], {
+      mode: "local",
+      policyRecommendation: "BLOCK_DEPLOYMENT",
+      mlRiskPercentage: 84,
+    });
+    assert.equal(high.status, "APPROVAL_REQUIRED");
+    assert.equal(high.riskScore, 84);
+  });
+
   test("resumes paused pipeline from APPROVAL_REQUIRED to SUCCESS after approval", async () => {
     const paused = await runner.executePipeline("QUEUED", [], { mode: "local", simulateHighRisk: true });
     assert.equal(paused.status, "APPROVAL_REQUIRED");
 
-    const resumed = await runner.executePipeline("APPROVAL_REQUIRED", paused.pipelineSteps, { mode: "local" });
+    const resumed = await runner.executePipeline("APPROVAL_REQUIRED", paused.pipelineSteps, {
+      mode: "local",
+      policyRecommendation: "BLOCK_DEPLOYMENT",
+      mlRiskPercentage: paused.riskScore,
+    });
     assert.equal(resumed.status, "SUCCESS");
+    assert.equal(resumed.riskScore, paused.riskScore);
     assert.ok(resumed.pipelineSteps.every((s) => s.status === "PASSED"));
   });
 

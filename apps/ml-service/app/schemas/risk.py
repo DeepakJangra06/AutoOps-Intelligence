@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -38,21 +38,52 @@ class RiskPredictionInput(BaseModel):
     }
 
 
+class RelevantFeatureInfo(BaseModel):
+    """Observed input feature paired with real model importance if exposed by the estimator."""
+
+    name: str
+    value: float
+    importance: Optional[float] = Field(
+        default=None,
+        description="Real normalized importance from the trained model (omitted if model does not expose it)",
+    )
+
+
+class PolicyThresholds(BaseModel):
+    """Configurable risk classification boundaries (0-100 scale)."""
+
+    low_max: int = Field(default=30, ge=0, le=99)
+    medium_max: int = Field(default=70, ge=1, le=100)
+
+
 class RiskPredictionOutput(BaseModel):
     """Prediction output detailing risk score, percentage, classification, and recommendation."""
 
+    failure_probability: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description="ML-predicted probability of deployment failure (0.0 to 1.0). Identical to risk_score.",
+    )
     risk_score: float = Field(..., ge=0.0, le=1.0, description="Predicted probability of deployment failure (0.0 to 1.0)")
     risk_percentage: int = Field(..., ge=0, le=100, description="Risk score converted to integer percentage (0 to 100)")
     risk_level: Literal["LOW", "MEDIUM", "HIGH"] = Field(..., description="Categorical risk classification level")
     recommendation: Literal["AUTOMATIC_DEPLOYMENT", "MANUAL_APPROVAL", "BLOCK_DEPLOYMENT"] = Field(
-        ..., description="Actionable deployment workflow recommendation"
+        ..., description="Policy action: auto-deploy / require approval / block pending review"
     )
     confidence: float = Field(..., ge=0.0, le=1.0, description="Model prediction confidence score")
     model_version: str = Field(..., description="Active version tag of trained prediction model")
+    features: Dict[str, Any] = Field(default_factory=dict, description="Input deployment features evaluated by the model")
+    relevant_features: List[RelevantFeatureInfo] = Field(
+        default_factory=list,
+        description="Feature values and real model importances (when exposed by the active model)",
+    )
+    policy_thresholds: PolicyThresholds = Field(default_factory=PolicyThresholds)
 
     model_config = {
         "json_schema_extra": {
             "example": {
+                "failure_probability": 0.82,
                 "risk_score": 0.82,
                 "risk_percentage": 82,
                 "risk_level": "HIGH",

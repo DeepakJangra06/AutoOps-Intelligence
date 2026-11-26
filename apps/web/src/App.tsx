@@ -12,6 +12,7 @@ import { RiskPage } from "@/pages/RiskPage";
 import { InfrastructurePage } from "@/pages/InfrastructurePage";
 import { MonitoringPage } from "@/pages/MonitoringPage";
 import { HealingPage } from "@/pages/HealingPage";
+import { CopilotPage } from "@/pages/CopilotPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/infrastructure" element={<InfrastructurePage />} />
           <Route path="/monitoring" element={<MonitoringPage />} />
           <Route path="/healing" element={<HealingPage />} />
+          <Route path="/copilot" element={<CopilotPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>

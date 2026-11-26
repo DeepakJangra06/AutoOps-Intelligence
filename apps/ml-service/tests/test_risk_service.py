@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas.risk import RiskPredictionInput, RiskPredictionOutput
 from app.services.predictor import predictor_service
+from app.services.policy import classify_risk, load_policy_thresholds
 from app.services.synthetic_data import generate_synthetic_dataset
 from app.services.trainer import ModelTrainer
 
@@ -56,7 +57,12 @@ def test_predict_risk_low_risk_payload():
     assert data["risk_level"] in ["LOW", "MEDIUM", "HIGH"]
     assert data["recommendation"] in ["AUTOMATIC_DEPLOYMENT", "MANUAL_APPROVAL", "BLOCK_DEPLOYMENT"]
     assert 0.5 <= data["confidence"] <= 1.0
-    assert "model_version" in data
+    assert data["failure_probability"] == data["risk_score"]
+    assert data["model_version"] == predictor_service.version
+    assert data["features"]["files_changed"] == 1
+    assert data["policy_thresholds"] == {"low_max": 30, "medium_max": 70}
+    assert data["relevant_features"]
+    assert all("name" in feature and "value" in feature for feature in data["relevant_features"])
 
 
 def test_predict_risk_high_risk_payload():
@@ -93,6 +99,15 @@ def test_model_info_endpoint():
     assert data["metadata"]["dataset_type"] == "SYNTHETIC"
 
 
+def test_unprefixed_configured_model_version_loads_existing_artifact(monkeypatch):
+    monkeypatch.setenv("MODEL_VERSION", "1.0.0")
+    with TestClient(app) as startup_client:
+        response = startup_client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["model_version"] == "v1.0.0"
+
+
 def test_train_endpoint():
     response = client.post("/train?version=v1.0.1&n_samples=500")
     assert response.status_code == 200
@@ -100,3 +115,25 @@ def test_train_endpoint():
     data = response.json()
     assert data["status"] == "success"
     assert data["metadata"]["model_version"] == "v1.0.1"
+
+
+def test_risk_policy_boundaries_and_custom_thresholds(monkeypatch):
+    monkeypatch.setenv("RISK_LOW_MAX", "30")
+    monkeypatch.setenv("RISK_MEDIUM_MAX", "70")
+    assert [classify_risk(score)[0] for score in (0, 30, 31, 70, 71, 100)] == [
+        "LOW",
+        "LOW",
+        "MEDIUM",
+        "MEDIUM",
+        "HIGH",
+        "HIGH",
+    ]
+    assert classify_risk(31) == ("MEDIUM", "MANUAL_APPROVAL")
+    assert classify_risk(71) == ("HIGH", "BLOCK_DEPLOYMENT")
+
+    monkeypatch.setenv("RISK_LOW_MAX", "20")
+    monkeypatch.setenv("RISK_MEDIUM_MAX", "60")
+    assert load_policy_thresholds() == (20, 60)
+    assert classify_risk(20) == ("LOW", "AUTOMATIC_DEPLOYMENT")
+    assert classify_risk(21) == ("MEDIUM", "MANUAL_APPROVAL")
+    assert classify_risk(61) == ("HIGH", "BLOCK_DEPLOYMENT")

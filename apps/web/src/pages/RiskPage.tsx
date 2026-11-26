@@ -46,7 +46,7 @@ export function RiskPage() {
   const riskScore = liveRisk ? liveRisk.prediction.riskPercentage : fallbackRisk.score;
   const riskLevel = liveRisk ? (liveRisk.prediction.riskLevel.toLowerCase() as "low" | "medium" | "high") : fallbackRisk.level;
   const confidence = liveRisk ? liveRisk.confidence : 0.88;
-  const recommendation = liveRisk ? liveRisk.recommendation : (riskScore >= 70 ? "BLOCK_DEPLOYMENT" : riskScore >= 35 ? "MANUAL_APPROVAL" : "AUTOMATIC_DEPLOYMENT");
+  const recommendation = liveRisk ? liveRisk.recommendation : (riskScore > 70 ? "BLOCK_DEPLOYMENT" : riskScore > 30 ? "MANUAL_APPROVAL" : "AUTOMATIC_DEPLOYMENT");
   const modelVersion = liveRisk ? liveRisk.prediction.modelVersion : fallbackRisk.modelVersion;
   const factors = liveRisk ? liveRisk.contributingFactors : fallbackRisk.factors;
   const historyData = liveRisk && liveRisk.historicalRisk.length > 0
@@ -61,6 +61,11 @@ export function RiskPage() {
           <p className="page-subtitle">
             ML-assisted deployment failure prediction & automated guardrails. Active Model: {modelVersion}
           </p>
+          {liveRisk ? (
+            <p className="mt-1 text-[11px] text-ink-subtle">
+              Policy bands: Low 0-{liveRisk.policyThresholds.lowMax}%, Medium {liveRisk.policyThresholds.lowMax + 1}-{liveRisk.policyThresholds.mediumMax}%, High {liveRisk.policyThresholds.mediumMax + 1}-100%.
+            </p>
+          ) : null}
         </div>
         <label className="block text-sm">
           <span className="mb-1.5 block text-ink-muted">Project</span>
@@ -118,7 +123,7 @@ export function RiskPage() {
         </div>
 
         <div className="text-right shrink-0">
-          <span className="block text-[10px] uppercase text-ink-subtle">Confidence</span>
+          <span className="block text-[10px] uppercase text-ink-subtle">Score margin</span>
           <span className="font-mono font-bold text-sm">{(confidence * 100).toFixed(0)}%</span>
         </div>
       </div>
@@ -132,28 +137,94 @@ export function RiskPage() {
         />
 
         <article className="panel panel-dark-shadow p-5 lg:col-span-2">
-          <h2 className="font-display text-sm font-semibold text-ink">Contributing Risk Factors</h2>
+          <h2 className="font-display text-sm font-semibold text-ink">Model Feature Information</h2>
           <ul className="mt-4 space-y-4">
             {factors.map((factor) => (
               <li key={factor.name}>
                 <div className="mb-1 flex items-center justify-between gap-3 text-sm">
                   <span className="font-medium text-ink">{factor.name}</span>
-                  <span className="tabular-nums font-mono text-ink-muted">
-                    {(factor.impact * 100).toFixed(0)}% impact
-                  </span>
+                  {"source" in factor && factor.source === "model_importance" && factor.impact !== null ? (
+                    <span className="tabular-nums font-mono text-ink-muted">
+                      {(factor.impact * 100).toFixed(0)}% model importance
+                    </span>
+                  ) : (
+                    <span className="text-xs text-ink-subtle">Importance unavailable</span>
+                  )}
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-surface-overlay">
-                  <div
-                    className="h-full rounded-full bg-brand"
-                    style={{ width: `${Math.max(5, factor.impact * 100)}%` }}
-                  />
-                </div>
+                {"source" in factor && factor.source === "model_importance" && factor.impact !== null ? (
+                  <div className="h-2 overflow-hidden rounded-full bg-surface-overlay">
+                    <div className="h-full rounded-full bg-brand" style={{ width: `${factor.impact * 100}%` }} />
+                  </div>
+                ) : null}
                 <p className="mt-1.5 text-xs text-ink-muted">{factor.explanation}</p>
               </li>
             ))}
           </ul>
         </article>
       </section>
+
+      {liveRisk?.llmExplanation ? (
+        <section className="panel panel-dark-shadow space-y-5 p-5">
+          <div>
+            <h2 className="font-display text-sm font-semibold text-ink">LLM-generated explanation</h2>
+            <p className="mt-2 text-sm text-ink-muted">{liveRisk.llmExplanation.explanation}</p>
+            <p className="mt-2 text-[11px] text-ink-subtle">
+              This explanation does not change the ML score, risk category, or policy action.
+            </p>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">Model evidence</h3>
+              <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-ink-muted">
+                {liveRisk.llmExplanation.observedEvidence.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">LLM hypotheses (not measured)</h3>
+              <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-ink-muted">
+                {liveRisk.llmExplanation.llmHypotheses.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+            <div className="md:col-span-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">LLM contributing-factor analysis</h3>
+              <ul className="mt-2 space-y-2 text-xs text-ink-muted">
+                {liveRisk.llmExplanation.contributingFactors.map((factor, index) => (
+                  <li key={`${factor.factor}-${index}`}>
+                    <span className="font-medium text-ink">{factor.factor}</span>
+                    {" - "}
+                    <span>{factor.evidence}</span>
+                    <span className="ml-2 text-ink-subtle">
+                      {factor.isObservedEvidence ? "Model evidence" : "LLM hypothesis"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">Suggested tests</h3>
+              <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-ink-muted">
+                {liveRisk.llmExplanation.suggestedTests.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">Deployment precautions</h3>
+              <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-ink-muted">
+                {liveRisk.llmExplanation.deploymentPrecautions.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          </div>
+          {liveRisk.llmExplanation.warnings.length > 0 ? (
+            <p className="text-xs text-warning">
+              {liveRisk.llmExplanation.warnings.join(" ")}
+            </p>
+          ) : null}
+        </section>
+      ) : liveRisk?.explanationUnavailableReason ? (
+        <section className="panel p-4 text-sm text-warning">
+          Prediction is available, but its LLM explanation could not be generated: {liveRisk.explanationUnavailableReason}
+        </section>
+      ) : null}
 
       <SimpleLineChart title="Historical Risk Score Trend" data={historyData} dataKey="score" />
     </div>

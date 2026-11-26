@@ -12,6 +12,7 @@ const titles: Record<string, string> = {
   "/infrastructure": "Infrastructure Generator",
   "/monitoring": "Monitoring",
   "/healing": "Self-Healing Events",
+  "/copilot": "AI DevOps Copilot",
   "/settings": "Settings",
 };
 

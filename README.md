@@ -12,7 +12,8 @@ autoops-intelligence/
 ├── apps/
 │   ├── web/          # React + Vite + Tailwind
 │   ├── api/          # Node.js + Express + TypeScript
-│   └── ml-service/   # Python + FastAPI
+│   ├── ml-service/   # Python + FastAPI (risk ML)
+│   └── ai-service/   # Python + FastAPI + LangChain (LLM foundation)
 ├── packages/
 │   ├── shared-types/ # Shared TypeScript types
 │   └── config/       # Shared TS base config
@@ -85,6 +86,20 @@ npm run dev:ml
 
 - Health: http://localhost:8000/health
 
+### AI service (`apps/ai-service`)
+
+```bash
+# Option A — from repo root (Windows uses py launcher)
+npm run dev:ai
+
+# Option B — from apps/ai-service with venv active
+.venv\Scripts\python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+```
+
+- Health: http://localhost:8001/api/ai/health
+- Swagger: http://localhost:8001/docs
+- Guide: [apps/ai-service/README.md](./apps/ai-service/README.md)
+
 ### Docker Compose (all services)
 
 ```bash
@@ -99,6 +114,8 @@ docker compose up --build
 | `npm run dev:web` | Start Vite frontend |
 | `npm run dev:api` | Start Express API (tsx watch) |
 | `npm run dev:ml` | Start FastAPI ML service |
+| `npm run dev:ai` | Start FastAPI AI service |
+| `npm run test:ai` | Run AI service pytest suite |
 | `npm run build:web` | Build frontend |
 | `npm run build:api` | Compile API TypeScript |
 | `npm run lint:web` | Typecheck frontend |

@@ -4,6 +4,7 @@ import type {
   GeneratedFile,
   GenerateInfrastructureOptions,
   InfrastructureCategory,
+  InfrastructureGenerationMode,
   InfrastructureGenerationRecord,
   InfrastructureValidationIssue,
   Project,
@@ -19,9 +20,13 @@ import {
   Check,
   Copy,
   Download,
+  Edit3,
+  Eye,
   FileCode,
   History,
+  Info,
   RefreshCw,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   ShieldAlert,
@@ -519,6 +524,9 @@ export function InfrastructurePage() {
   const [showOptions, setShowOptions] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [generationMode, setGenerationMode] = useState<InfrastructureGenerationMode>("ai");
+  const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [editedContents, setEditedContents] = useState<Record<string, string>>({});
 
   // Generation options state
   const [options, setOptions] = useState<GenerateInfrastructureOptions>({
@@ -526,6 +534,7 @@ export function InfrastructurePage() {
     replicas: 2,
     cloudProvider: "aws",
     databaseType: "postgresql",
+    requirements: "",
   });
 
   // 1. Initial Load Projects
@@ -618,20 +627,41 @@ export function InfrastructurePage() {
     setErrorMsg(null);
 
     try {
-      const record = await infrastructureApi.generate(projectId, options);
+      const payload: GenerateInfrastructureOptions = {
+        ...options,
+        mode: generationMode,
+        requirements: options.requirements?.trim() || undefined,
+      };
+      const record =
+        generationMode === "ai"
+          ? await infrastructureApi.generateAi(projectId, payload)
+          : await infrastructureApi.generate(projectId, payload);
       setHistory((prev) => [record, ...prev]);
       setSelectedRecord(record);
       setSelectedFile(record.files[0] || null);
+      setEditedContents({});
+      setIsEditing(false);
     } catch (err: unknown) {
-      // If backend fails (e.g. project unanalyzed), create fallback with user options
-      const activeProj = projects.find((p) => p.id === projectId);
-      const fallback = generateFallbackFiles(activeProj || { name: projectId }, options);
-      setHistory((prev) => [fallback, ...prev]);
-      setSelectedRecord(fallback);
-      setSelectedFile(fallback.files[0] || null);
+      if (generationMode === "ai") {
+        // Do not fabricate AI configurations when the AI service or API key is unconfigured
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "AI infrastructure generation failed.";
+        setErrorMsg(
+          `AI Generation Error: ${msg} You can switch to Template Engine mode if you want deterministic starter templates.`,
+        );
+      } else {
+        // Template fallback when backend is offline in local demo mode
+        const activeProj = projects.find((p) => p.id === projectId);
+        const fallback = generateFallbackFiles(activeProj || { name: projectId }, options);
+        setHistory((prev) => [fallback, ...prev]);
+        setSelectedRecord(fallback);
+        setSelectedFile(fallback.files[0] || null);
 
-      if (err instanceof Error) {
-        setErrorMsg(`API note: ${err.message}. Showing generated template fallback.`);
+        if (err instanceof Error) {
+          setErrorMsg(`API note: ${err.message}. Showing generated template fallback.`);
+        }
       }
     } finally {
       setIsGenerating(false);
@@ -669,17 +699,20 @@ export function InfrastructurePage() {
     }
   };
 
+  const getActiveContent = (file: GeneratedFile): string =>
+    editedContents[file.path] ?? file.content;
+
   // Copy code to clipboard
   const handleCopyCode = () => {
     if (!selectedFile) return;
-    navigator.clipboard.writeText(selectedFile.content);
+    navigator.clipboard.writeText(getActiveContent(selectedFile));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   // Download single file
   const handleDownloadSingleFile = (file: GeneratedFile) => {
-    const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([getActiveContent(file)], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -733,6 +766,37 @@ export function InfrastructurePage() {
               ))}
             </select>
           </label>
+
+          {/* Generation Mode Selector */}
+          <div className="block text-sm">
+            <span className="mb-1 block text-xs font-medium uppercase text-ink-subtle">Engine Mode</span>
+            <div className="inline-flex rounded-lg border border-line bg-surface p-0.5">
+              <button
+                type="button"
+                onClick={() => setGenerationMode("ai")}
+                disabled={isGenerating}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                  generationMode === "ai"
+                    ? "bg-brand text-brand-contrast"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                AI (LLM)
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenerationMode("template")}
+                disabled={isGenerating}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                  generationMode === "template"
+                    ? "bg-brand text-brand-contrast"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Templates
+              </button>
+            </div>
+          </div>
 
           {/* Options Drawer Toggle */}
           <button
@@ -861,6 +925,21 @@ export function InfrastructurePage() {
               </select>
             </div>
           </div>
+
+          {generationMode === "ai" && (
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-ink-muted mb-1">
+                Additional AI Requirements (Optional)
+              </label>
+              <input
+                type="text"
+                className="input-field w-full"
+                value={options.requirements || ""}
+                onChange={(e) => setOptions((o) => ({ ...o, requirements: e.target.value }))}
+                placeholder="e.g. Use non-root user, include Prometheus scrape annotations, target staging cluster..."
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1071,6 +1150,45 @@ export function InfrastructurePage() {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {/* Preview / Edit Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing((prev) => !prev)}
+                      className={`btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 ${
+                        isEditing ? "border-brand/50 text-brand" : ""
+                      }`}
+                    >
+                      {isEditing ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </>
+                      )}
+                    </button>
+
+                    {editedContents[selectedFile.path] !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditedContents((prev) => {
+                            const next = { ...prev };
+                            delete next[selectedFile.path];
+                            return next;
+                          })
+                        }
+                        className="btn-secondary text-xs py-1.5 px-2.5 flex items-center gap-1"
+                        title="Revert manual edits to generated output"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+
                     {/* Copy Code Button */}
                     <button
                       type="button"
@@ -1112,34 +1230,51 @@ export function InfrastructurePage() {
                   </div>
                 )}
 
-                {/* Code Editor View with Line Numbers */}
-                <div className="flex-1 bg-[#0d1117] p-4 overflow-auto font-mono text-xs leading-relaxed text-gray-200">
-                  <pre className="relative">
-                    <code>
-                      {selectedFile.content.split("\n").map((line, idx) => {
-                        const lineNum = idx + 1;
-                        const isHighlighted = highlightLine === lineNum;
-                        const isComment = line.trim().startsWith("#") || line.trim().startsWith("//");
+                {/* Code Editor / Preview View */}
+                {isEditing ? (
+                  <div className="flex-1 bg-[#0d1117] p-3 flex flex-col">
+                    <textarea
+                      aria-label={`Edit ${selectedFile.filename}`}
+                      className="flex-1 w-full min-h-[30rem] bg-transparent font-mono text-xs leading-relaxed text-emerald-300 focus:outline-none resize-y"
+                      value={getActiveContent(selectedFile)}
+                      onChange={(e) =>
+                        setEditedContents((prev) => ({
+                          ...prev,
+                          [selectedFile.path]: e.target.value,
+                        }))
+                      }
+                      spellCheck={false}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex-1 bg-[#0d1117] p-4 overflow-auto font-mono text-xs leading-relaxed text-gray-200">
+                    <pre className="relative">
+                      <code>
+                        {getActiveContent(selectedFile).split("\n").map((line, idx) => {
+                          const lineNum = idx + 1;
+                          const isHighlighted = highlightLine === lineNum;
+                          const isComment = line.trim().startsWith("#") || line.trim().startsWith("//");
 
-                        return (
-                          <div
-                            key={lineNum}
-                            className={`flex items-start hover:bg-white/5 transition ${
-                              isHighlighted ? "bg-amber-500/20 border-l-2 border-amber-400 pl-1" : ""
-                            }`}
-                          >
-                            <span className="w-10 shrink-0 select-none text-right pr-4 text-gray-600 text-[11px]">
-                              {lineNum}
-                            </span>
-                            <span className={`whitespace-pre ${isComment ? "text-gray-500 italic" : "text-emerald-300"}`}>
-                              {line || " "}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </code>
-                  </pre>
-                </div>
+                          return (
+                            <div
+                              key={lineNum}
+                              className={`flex items-start hover:bg-white/5 transition ${
+                                isHighlighted ? "bg-amber-500/20 border-l-2 border-amber-400 pl-1" : ""
+                              }`}
+                            >
+                              <span className="w-10 shrink-0 select-none text-right pr-4 text-gray-600 text-[11px]">
+                                {lineNum}
+                              </span>
+                              <span className={`whitespace-pre ${isComment ? "text-gray-500 italic" : "text-emerald-300"}`}>
+                                {line || " "}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </code>
+                    </pre>
+                  </div>
+                )}
               </>
             ) : (
               <div className="flex-1 flex items-center justify-center p-8 text-center text-ink-subtle">
@@ -1147,6 +1282,86 @@ export function InfrastructurePage() {
               </div>
             )}
           </article>
+        </div>
+      )}
+
+      {/* Review Required Safety Banner + AI Decisions & Recommendations */}
+      {selectedRecord && selectedRecord.files.length > 0 && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-brand/30 bg-brand/5 px-4 py-3 text-xs text-ink flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-brand shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">Manual Review Required Before Applying:</span>{" "}
+              Generated infrastructure files are never deployed automatically. Verify placeholder secrets
+              (<code className="font-mono text-brand">${`{...}`}</code>), exposed ports, and resource limits before committing or applying to a cluster.
+            </div>
+          </div>
+
+          {(selectedRecord.guidance ||
+            (selectedRecord.decisions && selectedRecord.decisions.length > 0) ||
+            (selectedRecord.recommendations && selectedRecord.recommendations.length > 0) ||
+            (selectedRecord.warnings && selectedRecord.warnings.length > 0)) && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {selectedRecord.decisions && selectedRecord.decisions.length > 0 && (
+                <section className="panel panel-dark-shadow p-4 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-ink flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-brand" />
+                    Configuration Decisions & Evidence
+                    {selectedRecord.model && (
+                      <span className="ml-auto font-mono text-[10px] text-ink-subtle">
+                        {selectedRecord.model}
+                      </span>
+                    )}
+                  </h3>
+                  {selectedRecord.guidance && (
+                    <p className="text-xs text-ink-muted leading-relaxed">{selectedRecord.guidance}</p>
+                  )}
+                  <div className="space-y-2">
+                    {selectedRecord.decisions.map((dec, idx) => (
+                      <div key={idx} className="rounded border border-line bg-surface/60 p-2.5 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink">{dec.area}: {dec.decision}</span>
+                          {dec.evidence && (
+                            <span className="rounded bg-surface-overlay px-1.5 py-0.5 font-mono text-[10px] text-brand">
+                              {dec.evidence}
+                            </span>
+                          )}
+                        </div>
+                        {dec.reason && <p className="text-ink-subtle text-[11px]">{dec.reason}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {((selectedRecord.recommendations && selectedRecord.recommendations.length > 0) ||
+                (selectedRecord.warnings && selectedRecord.warnings.length > 0)) && (
+                <section className="panel panel-dark-shadow p-4 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-ink flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                    Recommendations & Review Warnings
+                  </h3>
+                  {selectedRecord.warnings && selectedRecord.warnings.length > 0 && (
+                    <div className="space-y-1.5">
+                      {selectedRecord.warnings.map((w, idx) => (
+                        <div key={idx} className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300 flex items-start gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {selectedRecord.recommendations && selectedRecord.recommendations.length > 0 && (
+                    <ul className="space-y-1.5 text-xs text-ink-muted list-disc pl-4">
+                      {selectedRecord.recommendations.map((rec, idx) => (
+                        <li key={idx}>{rec}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

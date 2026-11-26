@@ -17,6 +17,13 @@ infrastructureRouter.post(
   asyncHandler(infrastructureController.generate),
 );
 
+infrastructureRouter.post(
+  "/generate-ai",
+  authorize("ADMIN", "DEVELOPER"),
+  validateRequest(generateInfrastructureSchema),
+  asyncHandler(infrastructureController.generateAi),
+);
+
 infrastructureRouter.get("/history", asyncHandler(infrastructureController.getHistory));
 infrastructureRouter.get("/latest", asyncHandler(infrastructureController.getLatest));
 infrastructureRouter.get(

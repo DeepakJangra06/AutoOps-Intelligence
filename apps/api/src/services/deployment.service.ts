@@ -7,8 +7,11 @@ import type {
   DeploymentRiskPrediction,
   DeploymentStatus,
   HistoricalRiskPoint,
+  PolicyThresholds,
+  RelevantFeatureInfo,
   RiskContributingFactor,
   RiskLevel,
+  RiskLlmExplanation,
   RiskRecommendation,
 } from "@autoops/shared-types";
 import { env } from "../config/env.js";
@@ -17,6 +20,8 @@ import { projectRepository } from "../repositories/project.repository.js";
 import { deploymentRepository } from "../repositories/deployment.repository.js";
 import { DeploymentStateMachine } from "../engine/DeploymentStateMachine.js";
 import { deploymentPipelineRunner } from "../engine/DeploymentPipelineRunner.js";
+import { loadPolicyThresholds } from "../engine/riskPolicy.js";
+import { aiServiceClient } from "../integrations/aiService.client.js";
 import { mlServiceClient } from "../integrations/mlService.client.js";
 import { featureCollector } from "./featureCollector.js";
 import { rollbackEngine } from "./rollbackEngine.js";
@@ -67,19 +72,18 @@ export class DeploymentService {
       recommendation: mlPrediction.recommendation,
       confidence: mlPrediction.confidence,
       modelVersion: mlPrediction.model_version,
-      featureSnapshot: features as never,
+      featureSnapshot: {
+        ...(mlPrediction.features ?? features),
+        relevant_features: mlPrediction.relevant_features,
+        policy_thresholds: mlPrediction.policy_thresholds,
+      } as never,
     });
 
-    // 5. Decision logic: Medium/High risk requires approval or blocks automatic pipeline execution
-    const isHighRisk =
-      input.simulateHighRisk ||
-      mlPrediction.risk_level === "HIGH" ||
-      mlPrediction.risk_level === "MEDIUM" ||
-      mlPrediction.recommendation !== "AUTOMATIC_DEPLOYMENT";
-
+    // 5. The ML policy output alone controls the deployment gate and recorded score.
     const pipelineResult = await deploymentPipelineRunner.executePipeline("QUEUED", initialSteps, {
       mode: env.DEPLOYMENT_MODE,
-      simulateHighRisk: isHighRisk,
+      policyRecommendation: mlPrediction.recommendation,
+      mlRiskPercentage: mlPrediction.risk_percentage,
       onStatusChange: async (status, steps, riskScore) => {
         await deploymentRepository.update(createdRecord.id, {
           status: status as never,
@@ -151,24 +155,19 @@ export class DeploymentService {
         recommendation: mlPred.recommendation,
         confidence: mlPred.confidence,
         modelVersion: mlPred.model_version,
-        featureSnapshot: features as never,
+        featureSnapshot: {
+          ...(mlPred.features ?? features),
+          relevant_features: mlPred.relevant_features,
+          policy_thresholds: mlPred.policy_thresholds,
+        } as never,
       }) as never;
     }
 
-    const snapshot = (predictionRecord?.featureSnapshot as unknown as DeploymentFeatures) || {
-      files_changed: 8,
-      lines_added: 180,
-      lines_deleted: 45,
-      test_failures: 0,
-      test_coverage: 85.0,
-      code_complexity: 15.0,
-      modules_affected: 2,
-      previous_deployment_failures: 0,
-      deployment_frequency: 5,
-      previous_rollback_count: 0,
-    };
-
-    const contributingFactors = this.computeContributingFactors(snapshot);
+    const storedSnapshot = this.readStoredFeatureSnapshot(predictionRecord!.featureSnapshot);
+    const snapshot = storedSnapshot.features;
+    const relevantFeatures = storedSnapshot.relevantFeatures;
+    const policyThresholds = storedSnapshot.policyThresholds;
+    const contributingFactors = this.computeContributingFactors(relevantFeatures);
 
     const historicalRecords = await deploymentRepository.findHistoricalPredictionsByProjectId(
       deploymentRecord.projectId,
@@ -187,6 +186,7 @@ export class DeploymentService {
       id: predictionRecord!.id,
       deploymentId: predictionRecord!.deploymentId,
       riskScore: predictionRecord!.riskScore,
+      failureProbability: predictionRecord!.riskScore,
       riskPercentage: predictionRecord!.riskPercentage,
       riskLevel: predictionRecord!.riskLevel as RiskLevel,
       recommendation: predictionRecord!.recommendation as RiskRecommendation,
@@ -196,12 +196,63 @@ export class DeploymentService {
       createdAt: predictionRecord!.createdAt.toISOString(),
     };
 
+    let llmExplanation: RiskLlmExplanation | null = null;
+    let explanationUnavailableReason: string | null = null;
+    try {
+      const explanation = await aiServiceClient.explainRisk({
+        risk_score: prediction.riskPercentage,
+        failure_probability: prediction.failureProbability,
+        risk_level: prediction.riskLevel,
+        recommendation: prediction.recommendation,
+        model_version: prediction.modelVersion,
+        confidence: prediction.confidence,
+        features: { ...snapshot },
+        relevant_features: relevantFeatures,
+        deployment_id: id,
+        policy_thresholds: {
+          low_max: policyThresholds.lowMax,
+          medium_max: policyThresholds.mediumMax,
+        },
+        contributing_factors: contributingFactors.map(
+          (factor) => `${factor.name}: ${factor.explanation}`,
+        ),
+      });
+
+      llmExplanation = {
+        explanation: explanation.explanation,
+        observedEvidence: explanation.observed_evidence,
+        llmHypotheses: explanation.llm_hypotheses,
+        contributingFactors: explanation.contributing_factors.map((factor) => ({
+          factor: factor.factor,
+          evidence: factor.evidence,
+          impactDirection: factor.impact_direction,
+          isObservedEvidence: factor.is_observed_evidence,
+        })),
+        suggestedTests: explanation.suggested_tests,
+        deploymentPrecautions: explanation.deployment_precautions,
+        warnings: explanation.warnings,
+        model: explanation.model,
+      };
+    } catch (error: unknown) {
+      if (!(error instanceof AppError)) {
+        throw error;
+      }
+      explanationUnavailableReason = error.message;
+      console.warn(
+        `[deployment-risk] LLM explanation unavailable for deployment ${id}: ${error.message}`,
+      );
+    }
+
     return {
       prediction,
       contributingFactors,
+      relevantFeatures,
+      policyThresholds,
       confidence: prediction.confidence,
       recommendation: prediction.recommendation,
       historicalRisk,
+      llmExplanation,
+      explanationUnavailableReason,
     };
   }
 
@@ -226,14 +277,21 @@ export class DeploymentService {
     DeploymentStateMachine.transition(currentStatus, "DEPLOYING");
 
     const existingSteps = (record.pipelineSteps as unknown as DeploymentPipelineStep[]) || [];
+    const authoritativeRiskPercentage =
+      record.riskPrediction?.riskPercentage ?? record.riskScore;
+    const authoritativeRecommendation = record.riskPrediction?.recommendation as
+      | RiskRecommendation
+      | undefined;
 
     const pipelineResult = await deploymentPipelineRunner.executePipeline("APPROVAL_REQUIRED", existingSteps, {
       mode: env.DEPLOYMENT_MODE,
+      policyRecommendation: authoritativeRecommendation,
+      mlRiskPercentage: authoritativeRiskPercentage,
       onStatusChange: async (status, steps, riskScore) => {
         await deploymentRepository.update(id, {
           status: status as never,
           pipelineSteps: steps as never,
-          riskScore,
+          riskScore: Math.max(riskScore, authoritativeRiskPercentage),
         });
       },
     });
@@ -292,39 +350,93 @@ export class DeploymentService {
     };
   }
 
-  private computeContributingFactors(features: DeploymentFeatures): RiskContributingFactor[] {
-    const churn = features.lines_added + features.lines_deleted;
-    const coverageGap = Math.max(0, 100 - features.test_coverage);
+  private readStoredFeatureSnapshot(value: unknown): {
+    features: DeploymentFeatures;
+    relevantFeatures: RelevantFeatureInfo[];
+    policyThresholds: PolicyThresholds;
+  } {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new AppError(500, "INVALID_RISK_SNAPSHOT", "Stored deployment risk feature snapshot is invalid.");
+    }
 
-    const factors: RiskContributingFactor[] = [
-      {
-        name: "Code Churn & Size",
-        impact: Number(Math.min(1.0, churn / 3000.0).toFixed(2)),
-        explanation: `${churn} lines modified across ${features.files_changed} files (${features.lines_added} additions, ${features.lines_deleted} deletions).`,
-      },
-      {
-        name: "Test Suite Coverage",
-        impact: Number(Math.min(1.0, coverageGap / 100.0).toFixed(2)),
-        explanation: `${features.test_coverage}% automated test coverage (${coverageGap.toFixed(1)}% code uncovered).`,
-      },
-      {
-        name: "Failing Unit Tests",
-        impact: Number(Math.min(1.0, (features.test_failures * 0.25)).toFixed(2)),
-        explanation: `${features.test_failures} failing test assertions detected prior to release.`,
-      },
-      {
-        name: "Cyclomatic Code Complexity",
-        impact: Number(Math.min(1.0, features.code_complexity / 100.0).toFixed(2)),
-        explanation: `McCabe complexity score of ${features.code_complexity} across ${features.modules_affected} affected modules.`,
-      },
-      {
-        name: "Historical Failures & Rollbacks",
-        impact: Number(Math.min(1.0, (features.previous_rollback_count * 0.3 + features.previous_deployment_failures * 0.15)).toFixed(2)),
-        explanation: `${features.previous_rollback_count} past rollbacks out of ${features.previous_deployment_failures} total deployment failures.`,
-      },
+    const stored = value as Record<string, unknown>;
+    const featureNames: Array<keyof DeploymentFeatures> = [
+      "files_changed",
+      "lines_added",
+      "lines_deleted",
+      "test_failures",
+      "test_coverage",
+      "code_complexity",
+      "modules_affected",
+      "previous_deployment_failures",
+      "deployment_frequency",
+      "previous_rollback_count",
     ];
+    const features = {} as DeploymentFeatures;
+    for (const name of featureNames) {
+      const featureValue = stored[name];
+      if (typeof featureValue !== "number" || !Number.isFinite(featureValue)) {
+        throw new AppError(
+          500,
+          "INVALID_RISK_SNAPSHOT",
+          `Stored deployment risk feature '${name}' is missing or invalid.`,
+        );
+      }
+      features[name] = featureValue;
+    }
 
-    return factors.sort((a, b) => b.impact - a.impact);
+    const relevantFeatures: RelevantFeatureInfo[] = Array.isArray(stored.relevant_features)
+      ? stored.relevant_features.filter((feature): feature is RelevantFeatureInfo => {
+          if (typeof feature !== "object" || feature === null || Array.isArray(feature)) {
+            return false;
+          }
+          const candidate = feature as Record<string, unknown>;
+          return (
+            typeof candidate.name === "string" &&
+            typeof candidate.value === "number" &&
+            Number.isFinite(candidate.value) &&
+            (candidate.importance == null ||
+              (typeof candidate.importance === "number" && Number.isFinite(candidate.importance)))
+          );
+        })
+      : [];
+    const rawThresholds =
+      typeof stored.policy_thresholds === "object" &&
+      stored.policy_thresholds !== null &&
+      !Array.isArray(stored.policy_thresholds)
+        ? (stored.policy_thresholds as Record<string, unknown>)
+        : {};
+    const fallbackThresholds = loadPolicyThresholds();
+    const rawLowMax = rawThresholds.lowMax ?? rawThresholds.low_max;
+    const rawMediumMax = rawThresholds.mediumMax ?? rawThresholds.medium_max;
+    const lowMax =
+      typeof rawLowMax === "number" && Number.isFinite(rawLowMax)
+        ? rawLowMax
+        : fallbackThresholds.lowMax;
+    const mediumMax =
+      typeof rawMediumMax === "number" && Number.isFinite(rawMediumMax)
+        ? rawMediumMax
+        : fallbackThresholds.mediumMax;
+    const policyThresholds =
+      lowMax >= 0 && lowMax < mediumMax && mediumMax <= 100
+        ? { lowMax, mediumMax }
+        : fallbackThresholds;
+
+    return { features, relevantFeatures, policyThresholds };
+  }
+
+  private computeContributingFactors(
+    relevantFeatures: RelevantFeatureInfo[],
+  ): RiskContributingFactor[] {
+    return relevantFeatures.map((feature) => ({
+      name: feature.name.replaceAll("_", " "),
+      impact: feature.importance ?? null,
+      source: feature.importance == null ? "observed_telemetry" : "model_importance",
+      explanation:
+        feature.importance == null
+          ? `Observed model input value: ${feature.value}. The estimator did not provide an importance value.`
+          : `Observed model input value: ${feature.value}. Normalized model feature importance: ${feature.importance}.`,
+    }));
   }
 
   private mapToDeployment(dbRecord: {

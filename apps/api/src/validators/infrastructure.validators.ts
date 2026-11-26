@@ -7,6 +7,8 @@ export const generateInfrastructureSchema = z.object({
   cloudProvider: z.enum(["aws", "gcp", "azure", "generic"]).optional(),
   includeDatabase: z.boolean().optional(),
   databaseType: z.enum(["postgresql", "mysql", "mongodb", "redis"]).nullable().optional(),
+  mode: z.enum(["template", "ai"]).optional(),
+  requirements: z.string().max(4000).optional(),
 });
 
 export type GenerateInfrastructureInput = z.infer<typeof generateInfrastructureSchema>;

@@ -1,6 +1,7 @@
-import type { DeploymentPipelineStep, DeploymentStatus } from "@autoops/shared-types";
+import type { DeploymentPipelineStep, DeploymentStatus, RiskRecommendation } from "@autoops/shared-types";
 import { AppError } from "../utils/AppError.js";
 import { DeploymentStateMachine } from "./DeploymentStateMachine.js";
+import { loadPolicyThresholds, shouldPauseForPolicy } from "./riskPolicy.js";
 
 export interface PipelineExecutionResult {
   status: DeploymentStatus;
@@ -12,6 +13,10 @@ export interface PipelineExecutionResult {
 export interface PipelineRunOptions {
   mode: "local" | "production";
   simulateHighRisk?: boolean;
+  /** Authoritative ML policy action. LLM explanations must not supply this. */
+  policyRecommendation?: RiskRecommendation;
+  /** Authoritative ML risk percentage. Never overwritten by the LLM. */
+  mlRiskPercentage?: number;
   /** When set, the pipeline fails at this step number (local dev testing). */
   failAtStep?: number;
   onStatusChange?: (
@@ -101,7 +106,13 @@ export class DeploymentPipelineRunner {
 
     const steps = existingSteps.length > 0 ? existingSteps.map((s) => ({ ...s })) : this.initializeSteps();
     let status = currentStatus;
-    let riskScore = options.simulateHighRisk ? 85 : 25;
+    const thresholds = loadPolicyThresholds();
+    let riskScore =
+      typeof options.mlRiskPercentage === "number"
+        ? options.mlRiskPercentage
+        : options.simulateHighRisk
+          ? 85
+          : 25;
 
     const notify = async (nextStatus: DeploymentStatus) => {
       if (options.onStatusChange) {
@@ -156,7 +167,13 @@ export class DeploymentPipelineRunner {
         ];
       }
 
-      if (riskScore >= 70) {
+      const pauseForPolicy =
+        options.simulateHighRisk ||
+        (options.policyRecommendation
+          ? shouldPauseForPolicy(options.policyRecommendation)
+          : riskScore > thresholds.mediumMax);
+
+      if (pauseForPolicy) {
         status = DeploymentStateMachine.transition(status, "APPROVAL_REQUIRED");
         await notify(status);
         return { status, pipelineSteps: steps, riskScore };

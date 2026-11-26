@@ -376,16 +376,19 @@ export function DeploymentDetailsPage() {
                   <div key={factor.name} className="rounded-lg border border-line p-3 text-xs bg-surface/40">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="font-medium text-ink">{factor.name}</span>
-                      <span className="font-mono text-ink-subtle">
-                        {(factor.impact * 100).toFixed(0)}% impact
-                      </span>
+                      {factor.source === "model_importance" && factor.impact !== null ? (
+                        <span className="font-mono text-ink-subtle">
+                          {(factor.impact * 100).toFixed(0)}% model importance
+                        </span>
+                      ) : (
+                        <span className="text-ink-subtle">Importance unavailable</span>
+                      )}
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-overlay mb-1.5">
-                      <div
-                        className="h-full rounded-full bg-brand"
-                        style={{ width: `${Math.max(5, factor.impact * 100)}%` }}
-                      />
-                    </div>
+                    {factor.source === "model_importance" && factor.impact !== null ? (
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-overlay mb-1.5">
+                        <div className="h-full rounded-full bg-brand" style={{ width: `${factor.impact * 100}%` }} />
+                      </div>
+                    ) : null}
                     <p className="text-[11px] text-ink-subtle">{factor.explanation}</p>
                   </div>
                 ))}

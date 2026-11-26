@@ -12,6 +12,7 @@ import {
   X,
   BrainCircuit,
   FileSearch,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ const navItems = [
   { to: "/infrastructure", label: "Infrastructure", icon: FileCode2 },
   { to: "/monitoring", label: "Monitoring", icon: Activity },
   { to: "/healing", label: "Self-Healing", icon: Shield },
+  { to: "/copilot", label: "AI Copilot", icon: Sparkles },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 

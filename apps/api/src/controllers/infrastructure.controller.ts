@@ -26,6 +26,27 @@ export const infrastructureController = {
     });
   },
 
+  async generateAi(req: Request, res: Response) {
+    const { projectId } = req.params;
+    if (!projectId) {
+      throw new AppError(400, "VALIDATION_ERROR", "Project id is required");
+    }
+    if (!req.user) {
+      throw new AppError(401, "UNAUTHORIZED", "Authentication required");
+    }
+
+    const record = await infrastructureGenerationService.generateAiInfrastructure(
+      projectId,
+      req.body as GenerateInfrastructureOptions & GenerateInfrastructureInput,
+      req.user.id,
+    );
+
+    res.status(201).json({
+      success: true,
+      data: record,
+    });
+  },
+
   async getHistory(req: Request, res: Response) {
     const { projectId } = req.params;
     if (!projectId) {

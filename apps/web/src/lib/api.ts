@@ -29,6 +29,11 @@ import type {
   RollbackEventStatus,
   RollbackEventRecord,
   RollbackExecutionResult,
+  CopilotChatRequest,
+  CopilotChatMessage,
+  CopilotChatResponse,
+  CopilotConversationSummary,
+  CopilotConversationDetail,
 } from "@autoops/shared-types";
 
 
@@ -203,6 +208,16 @@ export const infrastructureApi = {
     );
   },
 
+  generateAi(projectId: string, options: GenerateInfrastructureOptions = {}) {
+    return apiRequest<InfrastructureGenerationRecord>(
+      `/api/projects/${projectId}/infrastructure/generate-ai`,
+      {
+        method: "POST",
+        body: JSON.stringify(options),
+      },
+    );
+  },
+
   getLatest(projectId: string) {
     return apiRequest<InfrastructureGenerationRecord | null>(
       `/api/projects/${projectId}/infrastructure/latest`,
@@ -340,6 +355,34 @@ export const rollbackApi = {
   },
 };
 
+export const aiApi = {
+  chat(input: CopilotChatRequest) {
+    return apiRequest<CopilotChatResponse>("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  listConversations(projectId?: string) {
+    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+    return apiRequest<CopilotConversationSummary[]>(`/api/ai/conversations${qs}`, {
+      method: "GET",
+    });
+  },
+
+  getConversation(id: string) {
+    return apiRequest<CopilotConversationDetail>(`/api/ai/conversations/${id}`, {
+      method: "GET",
+    });
+  },
+
+  deleteConversation(id: string) {
+    return apiRequest<{ deleted: boolean; id: string }>(`/api/ai/conversations/${id}`, {
+      method: "DELETE",
+    });
+  },
+};
+
 export type {
   CreateDeploymentInput,
   Deployment,
@@ -363,6 +406,11 @@ export type {
   RollbackExecutionResult,
   GeneratedFile,
   InfrastructureGenerationRecord,
+  CopilotChatRequest,
+  CopilotChatMessage,
+  CopilotChatResponse,
+  CopilotConversationSummary,
+  CopilotConversationDetail,
 };
 
 
