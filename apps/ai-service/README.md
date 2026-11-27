@@ -57,13 +57,14 @@ apps/ai-service/
 Also exposed: `GET /health` (alias for Compose healthchecks) and OpenAPI at `/docs`.
 
 LLM-backed routes return **HTTP 503 `CONFIGURATION_ERROR`** when `OPENAI_API_KEY` is missing. No fake AI answers are returned.
+All `/api/ai/*` business routes and `/api/rag/*` routes require the API-to-service token in `X-AI-Service-Token`; set the same `AI_SERVICE_INTERNAL_TOKEN` for the API and AI service. Health probes remain unauthenticated and report `vector_store_status`.
 
 ## Local setup
 
 ```bash
 # From repo root
 cp apps/ai-service/.env.example apps/ai-service/.env
-# Edit apps/ai-service/.env and set OPENAI_API_KEY=sk-...
+# Set OPENAI_API_KEY and the same AI_SERVICE_INTERNAL_TOKEN used by the API.
 
 cd apps/ai-service
 py -3 -m venv .venv
@@ -91,6 +92,7 @@ npm run dev:ai
 curl http://localhost:8001/api/ai/health
 
 curl -X POST http://localhost:8001/api/ai/chat \
+  -H "X-AI-Service-Token: <AI_SERVICE_INTERNAL_TOKEN>" \
   -H "Content-Type: application/json" \
   -d "{\"message\":\"How should I roll back a failed deployment?\"}"
 ```
@@ -123,7 +125,7 @@ Compose image build context uses `infrastructure/docker/ai-service.Dockerfile`.
 - If the AI service is unavailable, the API still returns the prediction and reports why the explanation is unavailable.
 - Recovery runs are created through the authenticated Express API and persisted in the existing self-healing audit table. All proposed recovery actions require administrator approval.
 - LangGraph approval checkpoints currently live in process memory. If the AI service restarts while approval is pending, resuming fails closed; the API records the failed run and an administrator must start a new workflow.
-- Set the same randomly generated `AGENTIC_HEALING_INTERNAL_TOKEN` in the API and AI-service environments. `AGENTIC_HEALING_SIMULATION_MODE` defaults to `true`; no cluster mutation occurs in simulation.
+- Set the same randomly generated `AI_SERVICE_INTERNAL_TOKEN` in the API and AI-service environments. Set the same `AGENTIC_HEALING_INTERNAL_TOKEN` in those environments for workflow calls. `AGENTIC_HEALING_SIMULATION_MODE` defaults to `true`; no cluster mutation occurs in simulation.
 - The current repository has no live container restart, deployment rollback, service scaling, or notification adapters. Disabling simulation therefore fails closed and records/escalates the unavailable adapter instead of claiming recovery.
 - `AGENTIC_HEALING_MAX_REPLICAS` defaults to `10` and bounds any scale proposal.
 - Existing ML prediction and training remain the source of truth; the LLM does not recalculate scores or feature importance.
@@ -138,7 +140,11 @@ Compose image build context uses `infrastructure/docker/ai-service.Dockerfile`.
 | `OPENAI_MAX_TOKENS` | `2048` | Max completion tokens |
 | `OPENAI_TIMEOUT_SECONDS` | `60` | Provider timeout |
 | `AI_SERVICE_PORT` | `8001` | Listen port |
+| `AI_SERVICE_INTERNAL_TOKEN` | _(empty)_ | Shared API/AI secret; required for AI and RAG operations |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:4000` | Allowed origins |
 | `AGENTIC_HEALING_INTERNAL_TOKEN` | _(empty)_ | Shared API/AI-service authentication secret; required for workflow endpoints |
 | `AGENTIC_HEALING_EXECUTOR_URL` | `http://localhost:4000/api/internal/agentic-healing` | Internal API executor and verification endpoints |
+| `CHROMA_HOST` | _(empty)_ | Remote ChromaDB host; empty uses embedded persistent storage |
+| `CHROMA_PORT` | `8000` | Remote ChromaDB HTTP port |
+| `CHROMA_PERSIST_DIR` | `./data/chroma` | Embedded ChromaDB persistence directory |

@@ -7,6 +7,7 @@ import { deploymentRouter } from "./deployment.routes.js";
 import { ragRouter } from "./rag.routes.js";
 import { incidentRouter } from "./incident.routes.js";
 import { agenticHealingInternalRouter } from "./agenticHealingInternal.routes.js";
+import { evaluationRouter } from "./evaluation.routes.js";
 
 export const apiRouter = Router();
 
@@ -18,4 +19,5 @@ apiRouter.use("/deployments", deploymentRouter);
 apiRouter.use("/rag", ragRouter);
 apiRouter.use("/incidents", incidentRouter);
 apiRouter.use("/internal/agentic-healing", agenticHealingInternalRouter);
+apiRouter.use("/evaluations", evaluationRouter);
 

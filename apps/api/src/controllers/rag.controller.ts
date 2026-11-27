@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { ragIndexingService } from "../services/ragIndexing.service.js";
-import { ragServiceClient } from "../integrations/ragService.client.js";
 import { AppError } from "../utils/AppError.js";
 
 export const ragController = {
@@ -46,9 +45,11 @@ export const ragController = {
       typeof req.params.projectId === "string" ? req.params.projectId.trim() : "";
     if (!projectId) throw new AppError(400, "VALIDATION_ERROR", "projectId is required");
 
-    // Ownership is checked inside ragIndexingService for write ops.
-    // For status (read-only), we just proxy to the ai-service.
-    const result = await ragServiceClient.getIndexStatus(projectId);
+    const result = await ragIndexingService.getIndexStatus(
+      projectId,
+      req.user.id,
+      req.user.role,
+    );
     res.status(200).json({ success: true, data: result });
   },
 };

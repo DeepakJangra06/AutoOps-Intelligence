@@ -333,7 +333,10 @@ async def test_chat_endpoint_injects_rag_chunks_into_copilot_prompt(
 
     try:
         app = create_app()
-        with TestClient(app) as client:
+        with TestClient(
+            app,
+            headers={"X-AI-Service-Token": "test-ai-service-internal-token"},
+        ) as client:
             r = client.post(
                 "/api/ai/chat",
                 json={

@@ -65,6 +65,45 @@ export class ApiError extends Error {
   }
 }
 
+export interface EvaluationMetric {
+  value: number | null;
+  sample_count: number;
+  unit: string;
+}
+
+export interface EvaluationRun {
+  schema_version: 1;
+  run_id: string;
+  component: "rag" | "ml-risk" | "incident" | "self-healing" | "infrastructure";
+  evaluated_at: string;
+  dataset: {
+    name: string;
+    data_class: "synthetic" | "real";
+    sha256: string;
+    record_count: number;
+  };
+  model_versions: Record<string, string>;
+  configuration: Record<string, unknown>;
+  metrics: Record<string, EvaluationMetric>;
+  details: {
+    confusion_matrix?: {
+      labels: string[];
+      predicted_labels: string[];
+      counts: number[][];
+    };
+  };
+}
+
+export interface AiServiceHealth {
+  status: string;
+  service: string;
+  version: string;
+  openai_configured: boolean;
+  model: string;
+  environment: string;
+  vector_store_status: string;
+}
+
 export function getAccessToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -385,6 +424,10 @@ export const rollbackApi = {
 };
 
 export const aiApi = {
+  health() {
+    return apiRequest<AiServiceHealth>("/api/ai/health", { method: "GET" });
+  },
+
   chat(input: CopilotChatRequest) {
     return apiRequest<CopilotChatResponse>("/api/ai/chat", {
       method: "POST",
@@ -418,6 +461,12 @@ export const incidentApi = {
       method: "POST",
       body: JSON.stringify(input),
     });
+  },
+};
+
+export const evaluationApi = {
+  listRuns() {
+    return apiRequest<EvaluationRun[]>("/api/evaluations/runs", { method: "GET" });
   },
 };
 

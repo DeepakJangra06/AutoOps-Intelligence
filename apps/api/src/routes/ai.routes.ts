@@ -12,6 +12,8 @@ export const aiRouter = Router();
 
 aiRouter.use(authenticate);
 
+aiRouter.get("/health", asyncHandler(aiController.health));
+
 aiRouter.post(
   "/chat",
   validateRequest(copilotChatSchema),

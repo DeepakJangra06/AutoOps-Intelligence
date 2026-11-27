@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.auth import require_ai_service_token
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.incident import InvestigateIncidentRequest, InvestigateIncidentResponse
 from app.schemas.infrastructure import GenerateInfrastructureRequest, GenerateInfrastructureResponse
@@ -19,7 +20,11 @@ from app.services.risk_explainer_service import risk_explainer_service
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
-router = APIRouter(prefix="/api/ai", tags=["AI"])
+router = APIRouter(
+    prefix="/api/ai",
+    tags=["AI"],
+    dependencies=[Depends(require_ai_service_token)],
+)
 
 
 @router.post("/chat", response_model=ChatResponse)

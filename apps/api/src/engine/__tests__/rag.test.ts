@@ -34,6 +34,34 @@ describe("RAG Indexing Service & Client", () => {
     }
   });
 
+  it("enforces project ownership before returning index status", async () => {
+    const findStub = mock.method(projectRepository, "findById", async () => ({
+      id: "proj-1",
+      name: "Demo",
+      repositoryUrl: "https://github.com/org/demo",
+      owner: "org",
+      repositoryName: "demo",
+      createdBy: "owner-user",
+      analysisStatus: "COMPLETED",
+      detectedLanguages: [],
+      detectedFrameworks: [],
+      detectedTechnologies: [],
+      structuredAnalysis: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+    try {
+      await assert.rejects(
+        () => ragIndexingService.getIndexStatus("proj-1", "other-user", "DEVELOPER"),
+        (err: unknown) =>
+          err instanceof AppError && err.statusCode === 403 && err.code === "FORBIDDEN",
+      );
+    } finally {
+      findStub.mock.restore();
+    }
+  });
+
   it("fetches indexable files from GitHub and forwards them to ragServiceClient", async () => {
     const findStub = mock.method(projectRepository, "findById", async () => ({
       id: "proj-2",

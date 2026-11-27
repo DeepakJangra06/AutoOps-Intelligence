@@ -8,6 +8,7 @@ export type AiHealthResponse = {
   openai_configured: boolean;
   model: string;
   environment: string;
+  vector_store_status: string;
 };
 
 export interface AiChatHistoryItem {
@@ -298,9 +299,23 @@ export class AiServiceClient {
         signal: controller.signal,
       });
       if (!response.ok) {
-        throw new Error(`AI service health check failed with status ${response.status}`);
+        throw new AppError(
+          503,
+          "AI_SERVICE_UNAVAILABLE",
+          `AI service health check failed with status ${response.status}`,
+        );
       }
       return (await response.json()) as AiHealthResponse;
+    } catch (err: unknown) {
+      if (err instanceof AppError) throw err;
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      throw new AppError(
+        503,
+        "AI_SERVICE_UNAVAILABLE",
+        isAbort
+          ? `AI service health check timed out after ${Math.round(timeoutMs / 1000)}s`
+          : `AI service is unreachable at ${this.baseUrl}.`,
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -312,6 +327,14 @@ export class AiServiceClient {
     timeoutMs: number = env.AI_SERVICE_TIMEOUT_MS,
     headers: Record<string, string> = {},
   ): Promise<TResponse> {
+    if (!env.AI_SERVICE_INTERNAL_TOKEN) {
+      throw new AppError(
+        503,
+        "AI_SERVICE_AUTH_NOT_CONFIGURED",
+        "AI_SERVICE_INTERNAL_TOKEN is not configured for API-to-AI requests.",
+      );
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -321,6 +344,7 @@ export class AiServiceClient {
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
+          "X-AI-Service-Token": env.AI_SERVICE_INTERNAL_TOKEN,
           ...headers,
         },
         body: JSON.stringify(payload),

@@ -16,6 +16,7 @@ const envSchema = z.object({
   ML_SERVICE_URL: z.string().url().default("http://localhost:8000"),
   AI_SERVICE_URL: z.string().url().default("http://localhost:8001"),
   AI_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  AI_SERVICE_INTERNAL_TOKEN: z.string().default(""),
   AGENTIC_HEALING_INTERNAL_TOKEN: z.string().default(""),
   AGENTIC_HEALING_SIMULATION_MODE: z
     .enum(["true", "false"])

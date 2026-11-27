@@ -1,9 +1,15 @@
 import type { Request, Response } from "express";
 import { copilotService } from "../services/copilot.service.js";
+import { aiServiceClient } from "../integrations/aiService.client.js";
 import { AppError } from "../utils/AppError.js";
 import type { CopilotChatSchemaInput } from "../validators/ai.validators.js";
 
 export const aiController = {
+  async health(_req: Request, res: Response) {
+    const result = await aiServiceClient.health();
+    res.status(200).json({ success: true, data: result });
+  },
+
   async chat(req: Request, res: Response) {
     if (!req.user) {
       throw new AppError(401, "UNAUTHORIZED", "Authentication required");

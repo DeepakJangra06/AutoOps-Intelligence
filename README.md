@@ -4,6 +4,8 @@
 
 Monorepo with independently runnable React, API, ML, and AI services, including deployment-risk prediction, incident investigation, and simulation-first agentic self-healing.
 
+The authenticated **AI Evaluations** dashboard presents measured RAG, ML risk, incident, self-healing, and infrastructure-generation results. Evaluation datasets, provenance rules, metric definitions, and run commands are documented in [evaluation/README.md](./evaluation/README.md). No benchmark results are bundled or fabricated.
+
 ## Structure
 
 ```
@@ -62,7 +64,9 @@ pip install -r requirements.txt
 cd ../..
 ```
 
-For agentic recovery, set the same generated `AGENTIC_HEALING_INTERNAL_TOKEN` in the root/API and AI-service environments. Recovery simulation defaults to enabled. Live recovery is blocked until concrete runtime adapters are configured.
+Set the same randomly generated `AI_SERVICE_INTERNAL_TOKEN` in the root/API and AI-service environments to authenticate API-to-AI and RAG requests. Also set the same `AGENTIC_HEALING_INTERNAL_TOKEN` in the API and AI-service environments for the agentic workflow. Use at least 32 random characters for each token. Recovery simulation defaults to enabled; live recovery remains blocked until concrete runtime adapters are configured.
+
+Set `OPENAI_API_KEY` to enable LLM-backed workflows. RAG uses `CHROMA_HOST` and `CHROMA_PORT` when configured; without a host, the AI service uses embedded persistent ChromaDB at `CHROMA_PERSIST_DIR`.
 
 ## Run each service independently
 
@@ -109,11 +113,22 @@ npm run dev:ai
 - Swagger: http://localhost:8001/docs
 - Guide: [apps/ai-service/README.md](./apps/ai-service/README.md)
 
+### Evaluations
+
+Follow [evaluation/README.md](./evaluation/README.md) to add a labeled JSONL dataset and run component-specific evaluators. Result JSON is written under `evaluation/results/`; the API exposes only validated aggregate metrics to the authenticated dashboard at `/evaluations`. The same results directory is mounted into the API in both Compose configurations.
+
 ### Docker Compose (all services)
 
 ```bash
+# Create .env from .env.example and set the shared internal tokens and OPENAI_API_KEY.
 docker compose up --build
 ```
+
+Compose starts a separate ChromaDB service with a named persistent volume (`autoops_chroma_data`). The API waits for PostgreSQL, ML, and AI health checks; the AI service waits for ChromaDB. The AI and RAG service endpoints require `X-AI-Service-Token`; health probes remain unauthenticated for container orchestration. The authenticated API exposes `GET /api/ai/health` and the Copilot page polls it every 30 seconds.
+
+## AI API integration
+
+The React app calls the authenticated Express API; it does not call the Python service directly. The API forwards requests to `AI_SERVICE_URL` with `X-AI-Service-Token`, a configurable `AI_SERVICE_TIMEOUT_MS`, and normalized service errors. Protected AI routes include `/api/ai/chat`, `/api/ai/health`, `/api/rag/*`, `/api/incidents/investigate`, deployment-risk explanation, infrastructure generation, and agentic-healing workflows. Python OpenAPI documentation is available at `http://localhost:8001/docs`.
 
 ## Command reference
 

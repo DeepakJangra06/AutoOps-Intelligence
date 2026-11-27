@@ -5,7 +5,7 @@ import type {
   CopilotConversationSummary,
   Project,
 } from "@autoops/shared-types";
-import { ApiError, aiApi, projectApi } from "@/lib/api";
+import { ApiError, aiApi, projectApi, type AiServiceHealth } from "@/lib/api";
 import { MarkdownRenderer } from "@/components/ui/MarkdownRenderer";
 import { formatRelative } from "@/lib/utils";
 import {
@@ -47,6 +47,7 @@ export function CopilotPage() {
   const [sending, setSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [serviceHealth, setServiceHealth] = useState<AiServiceHealth | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -78,6 +79,25 @@ export function CopilotPage() {
 
   useEffect(() => {
     refreshConversations();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshHealth = async () => {
+      try {
+        const health = await aiApi.health();
+        if (active) setServiceHealth(health);
+      } catch {
+        if (active) setServiceHealth(null);
+      }
+    };
+
+    void refreshHealth();
+    const interval = window.setInterval(refreshHealth, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -213,6 +233,28 @@ export function CopilotPage() {
           </h1>
           <p className="page-subtitle">
             Ask technical questions grounded in your repository, infrastructure artifacts, and deployment history.
+          </p>
+          <p
+            className={`mt-2 text-xs ${
+              !serviceHealth
+                ? "text-rose-400"
+                : serviceHealth.status !== "ok" ||
+                    !serviceHealth.openai_configured ||
+                    serviceHealth.vector_store_status !== "ok"
+                  ? "text-amber-400"
+                  : "text-emerald-400"
+            }`}
+            role="status"
+          >
+            {!serviceHealth
+              ? "AI service unavailable"
+              : serviceHealth.status !== "ok" ||
+                  !serviceHealth.openai_configured ||
+                  serviceHealth.vector_store_status !== "ok"
+                ? `AI service degraded · LLM ${
+                    serviceHealth.openai_configured ? "configured" : "not configured"
+                  } · vector store ${serviceHealth.vector_store_status}`
+                : `AI service operational · ${serviceHealth.model}`}
           </p>
         </div>
 

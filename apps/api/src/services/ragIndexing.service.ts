@@ -236,10 +236,14 @@ export const ragIndexingService = {
     return { deletedChunks: result.deleted_chunks, message: result.message };
   },
 
-  /**
-   * Get the RAG index status for a project (non-authed convenience).
-   */
-  async getIndexStatus(projectId: string) {
+  async getIndexStatus(projectId: string, userId: string, userRole: string) {
+    const project = await projectRepository.findById(projectId);
+    if (!project) {
+      throw new AppError(404, "PROJECT_NOT_FOUND", `Project ${projectId} not found.`);
+    }
+    if (project.createdBy !== userId && userRole !== "ADMIN") {
+      throw new AppError(403, "FORBIDDEN", "You do not have access to this project.");
+    }
     return ragServiceClient.getIndexStatus(projectId);
   },
 };

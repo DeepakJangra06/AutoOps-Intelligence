@@ -26,6 +26,7 @@ const navItems = [
   { to: "/infrastructure", label: "Infrastructure", icon: FileCode2 },
   { to: "/monitoring", label: "Monitoring", icon: Activity },
   { to: "/incidents", label: "Incident Investigation", icon: Siren },
+  { to: "/evaluations", label: "AI Evaluations", icon: BrainCircuit },
   { to: "/healing", label: "Self-Healing", icon: Shield },
   { to: "/copilot", label: "AI Copilot", icon: Sparkles },
   { to: "/settings", label: "Settings", icon: Settings },

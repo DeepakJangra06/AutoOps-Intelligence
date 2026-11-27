@@ -8,6 +8,7 @@ no persistent files, and no OpenAI API calls.
 from __future__ import annotations
 
 import tempfile
+from types import SimpleNamespace
 from typing import Any, List
 from unittest.mock import AsyncMock, MagicMock
 
@@ -92,6 +93,47 @@ class TestCollectionName:
     def test_name_valid_chars(self):
         name = _collection_name("proj:special/chars")
         assert all(c.isalnum() or c in "_-" for c in name)
+
+def test_heartbeat_uses_configured_client() -> None:
+    store = RagVectorStore.__new__(RagVectorStore)
+    store._persist_dir = None
+    store._client = MagicMock()
+
+    store.heartbeat()
+
+    store._client.heartbeat.assert_called_once_with()
+
+
+def test_remote_chroma_settings_use_http_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    import chromadb  # type: ignore[import]
+    import app.services.rag_vector_store as vector_store_module
+
+    client = MagicMock()
+    http_client = MagicMock(return_value=client)
+    monkeypatch.setattr(chromadb, "HttpClient", http_client)
+    monkeypatch.setattr(
+        vector_store_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            chroma_host="chroma",
+            chroma_port=8000,
+            chroma_persist_dir="./data/chroma",
+        ),
+    )
+
+    store = RagVectorStore()
+
+    assert store._get_client() is client
+    http_client.assert_called_once_with(host="chroma", port=8000)
+
+
+def test_vector_store_connection_error_is_not_reported_as_empty(
+    store: RagVectorStore,
+) -> None:
+    store._client.get_collection = MagicMock(side_effect=RuntimeError("Chroma unavailable"))
+
+    with pytest.raises(RuntimeError, match="Chroma unavailable"):
+        store.get_index_status("project-1")
 
 
 # ---------------------------------------------------------------------------

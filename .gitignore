@@ -58,3 +58,7 @@ override.tf.json
 # Generated local artifacts
 .autoops-cache/
 apps/ai-service/data/
+evaluation/results/
+evaluation/datasets/real/*
+!evaluation/datasets/real/.gitkeep
+!evaluation/datasets/real/README.md

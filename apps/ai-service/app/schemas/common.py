@@ -26,6 +26,7 @@ class HealthResponse(BaseModel):
     openai_configured: bool
     model: str
     environment: str
+    vector_store_status: str
 
 
 class SuccessResponse(BaseModel, Generic[T]):

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.auth import require_ai_service_token
 from app.schemas.rag import (
     DeleteIndexRequest,
     DeleteIndexResponse,
@@ -15,7 +16,11 @@ from app.schemas.rag import (
 )
 from app.services.rag_service import rag_service
 
-router = APIRouter(prefix="/api/rag", tags=["RAG"])
+router = APIRouter(
+    prefix="/api/rag",
+    tags=["RAG"],
+    dependencies=[Depends(require_ai_service_token)],
+)
 
 
 @router.post("/index", response_model=IndexRepositoryResponse, status_code=201)

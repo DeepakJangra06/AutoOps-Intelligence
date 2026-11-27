@@ -44,6 +44,7 @@ ENV PORT=4000
 
 # Install dumb-init or keep lightweight
 RUN apk add --no-cache dumb-init
+RUN mkdir -p /app/evaluation/results && chown -R node:node /app/evaluation
 
 # Copy built code and dependencies with node user ownership
 COPY --chown=node:node --from=builder /app/node_modules ./node_modules

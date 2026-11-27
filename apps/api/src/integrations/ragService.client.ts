@@ -113,14 +113,30 @@ export class RagServiceClient {
     this.timeoutMs = timeoutMs;
   }
 
-  private async _post<T>(path: string, body: unknown): Promise<T> {
+  private async _request<T>(
+    path: string,
+    method: "GET" | "POST" | "DELETE",
+    body?: unknown,
+  ): Promise<T> {
+    if (!env.AI_SERVICE_INTERNAL_TOKEN) {
+      throw new AppError(
+        503,
+        "AI_SERVICE_AUTH_NOT_CONFIGURED",
+        "AI_SERVICE_INTERNAL_TOKEN is not configured for API-to-AI requests.",
+      );
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body),
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-AI-Service-Token": env.AI_SERVICE_INTERNAL_TOKEN,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -153,23 +169,8 @@ export class RagServiceClient {
     }
   }
 
-  private async _delete<T>(path: string, body: unknown): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new AppError(response.status, "RAG_SERVICE_ERROR", `HTTP ${response.status}`);
-      }
-      return (await response.json()) as T;
-    } finally {
-      clearTimeout(timer);
-    }
+  private _post<T>(path: string, body: unknown): Promise<T> {
+    return this._request<T>(path, "POST", body);
   }
 
   async indexRepository(req: RagIndexRequest): Promise<RagIndexResponse> {
@@ -181,23 +182,14 @@ export class RagServiceClient {
   }
 
   async deleteIndex(projectId: string): Promise<RagDeleteResponse> {
-    return this._delete<RagDeleteResponse>("/api/rag/index", { projectId });
+    return this._request<RagDeleteResponse>("/api/rag/index", "DELETE", { projectId });
   }
 
   async getIndexStatus(projectId: string): Promise<RagStatusResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      const response = await fetch(`${this.baseUrl}/api/rag/status/${projectId}`, {
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new AppError(response.status, "RAG_SERVICE_ERROR", `HTTP ${response.status}`);
-      }
-      return (await response.json()) as RagStatusResponse;
-    } finally {
-      clearTimeout(timer);
-    }
+    return this._request<RagStatusResponse>(
+      `/api/rag/status/${encodeURIComponent(projectId)}`,
+      "GET",
+    );
   }
 }
 

@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     openai_timeout_seconds: float = Field(default=60.0, alias="OPENAI_TIMEOUT_SECONDS")
     openai_max_retries: int = Field(default=2, alias="OPENAI_MAX_RETRIES")
 
+    ai_service_internal_token: str = Field(
+        default="",
+        alias="AI_SERVICE_INTERNAL_TOKEN",
+        description="Shared secret required for API-to-AI business requests",
+    )
     agentic_healing_internal_token: str = Field(
         default="",
         alias="AGENTIC_HEALING_INTERNAL_TOKEN",
@@ -52,6 +57,8 @@ class Settings(BaseSettings):
         alias="CHROMA_PERSIST_DIR",
         description="Directory where ChromaDB stores its persistent vector data",
     )
+    chroma_host: str = Field(default="", alias="CHROMA_HOST")
+    chroma_port: int = Field(default=8000, ge=1, le=65535, alias="CHROMA_PORT")
     rag_embedding_model: str = Field(
         default="text-embedding-3-small",
         alias="RAG_EMBEDDING_MODEL",

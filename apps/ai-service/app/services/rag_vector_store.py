@@ -93,7 +93,7 @@ def _build_openai_ef(settings=None) -> Any:
 
 class RagVectorStore:
     """
-    Thread-safe wrapper around a ChromaDB PersistentClient.
+    Thread-safe wrapper around a local or remote ChromaDB client.
 
     Project isolation is enforced at two levels:
       1. Each project has its OWN collection (collection-level isolation).
@@ -107,18 +107,34 @@ class RagVectorStore:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            if self._persist_dir is None:
-                self._persist_dir = get_settings().chroma_persist_dir
+            settings = get_settings()
             try:
                 import chromadb  # type: ignore[import]
-                self._client = chromadb.PersistentClient(path=self._persist_dir)
-                logger.info("chroma_client_initialised path=%s", self._persist_dir)
+                if settings.chroma_host.strip():
+                    self._client = chromadb.HttpClient(
+                        host=settings.chroma_host.strip(),
+                        port=settings.chroma_port,
+                    )
+                    logger.info(
+                        "chroma_http_client_initialised host=%s port=%d",
+                        settings.chroma_host,
+                        settings.chroma_port,
+                    )
+                else:
+                    if self._persist_dir is None:
+                        self._persist_dir = settings.chroma_persist_dir
+                    self._client = chromadb.PersistentClient(path=self._persist_dir)
+                    logger.info("chroma_client_initialised path=%s", self._persist_dir)
             except ImportError as exc:
                 raise ConfigurationError(
-                    "chromadb is not installed. Run: pip install chromadb==0.6.3",
-                    details={"install_hint": "pip install chromadb==0.6.3"},
+                    "chromadb is not installed. Install apps/ai-service/requirements.txt.",
+                    details={"install_hint": "pip install -r requirements.txt"},
                 ) from exc
         return self._client
+
+    def heartbeat(self) -> None:
+        """Raise when the configured ChromaDB instance cannot be reached."""
+        self._get_client().heartbeat()
 
     def _get_or_create_collection(self, project_id: str, settings=None) -> Any:
         client = self._get_client()
@@ -133,9 +149,16 @@ class RagVectorStore:
     def _get_collection_raw(self, project_id: str) -> Any | None:
         """Get a collection without an embedding function (for read/delete ops)."""
         try:
-            client = self._get_client()
-            return client.get_collection(_collection_name(project_id))
-        except Exception:
+            from chromadb.errors import NotFoundError  # type: ignore[import]
+        except ImportError as exc:
+            raise ConfigurationError(
+                "chromadb is not installed. Install apps/ai-service/requirements.txt.",
+                details={"install_hint": "pip install -r requirements.txt"},
+            ) from exc
+
+        try:
+            return self._get_client().get_collection(_collection_name(project_id))
+        except NotFoundError:
             return None
 
     # ------------------------------------------------------------------
@@ -213,16 +236,12 @@ class RagVectorStore:
                 ]
             }
 
-        try:
-            results = collection.query(
-                query_texts=[query_text],
-                n_results=min(top_k, total_in_col),
-                where=where,
-                include=["documents", "metadatas", "distances"],
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("rag_query_failed project_id=%s error=%s", project_id, exc)
-            return []
+        results = collection.query(
+            query_texts=[query_text],
+            n_results=min(top_k, total_in_col),
+            where=where,
+            include=["documents", "metadatas", "distances"],
+        )
 
         docs = (results.get("documents") or [[]])[0]
         metas = (results.get("metadatas") or [[]])[0]
@@ -255,42 +274,31 @@ class RagVectorStore:
         """Delete all vectors for a project. Returns the number of chunks deleted."""
         client = self._get_client()
         name = _collection_name(project_id)
-        try:
-            col = client.get_collection(name=name)
-            count = col.count()
-            client.delete_collection(name=name)
-            logger.info("rag_index_deleted project_id=%s chunks=%d", project_id, count)
-            return count
-        except Exception:
+        col = self._get_collection_raw(project_id)
+        if col is None:
             logger.info("rag_delete_noop project_id=%s (no collection found)", project_id)
             return 0
+        count = col.count()
+        client.delete_collection(name=name)
+        logger.info("rag_index_deleted project_id=%s chunks=%d", project_id, count)
+        return count
 
     async def delete_file_chunks(self, project_id: str, file_path: str) -> int:
         """Delete all chunks for a specific file within a project."""
         col = self._get_collection_raw(project_id)
         if col is None:
             return 0
-        try:
-            # ChromaDB delete by where filter
-            existing = col.get(where={"file_path": {"$eq": file_path}})
-            ids = existing.get("ids") or []
-            if ids:
-                col.delete(ids=ids)
-            logger.info(
-                "rag_file_chunks_deleted project_id=%s file=%s count=%d",
-                project_id,
-                file_path,
-                len(ids),
-            )
-            return len(ids)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "rag_file_delete_failed project_id=%s file=%s error=%s",
-                project_id,
-                file_path,
-                exc,
-            )
-            return 0
+        existing = col.get(where={"file_path": {"$eq": file_path}})
+        ids = existing.get("ids") or []
+        if ids:
+            col.delete(ids=ids)
+        logger.info(
+            "rag_file_chunks_deleted project_id=%s file=%s count=%d",
+            project_id,
+            file_path,
+            len(ids),
+        )
+        return len(ids)
 
     def get_index_status(self, project_id: str) -> IndexingStatus:
         """Return the current state of a project's index without making an embedding call."""

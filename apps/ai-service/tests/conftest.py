@@ -36,6 +36,7 @@ def settings_no_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("OPENAI_API_KEY", "")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setenv("AI_SERVICE_ENV", "test")
+    monkeypatch.setenv("AI_SERVICE_INTERNAL_TOKEN", "test-ai-service-internal-token")
     monkeypatch.setenv("AGENTIC_HEALING_INTERNAL_TOKEN", "test-agentic-internal-token")
     get_settings.cache_clear()
     settings = get_settings()
@@ -49,6 +50,7 @@ def settings_with_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setenv("AI_SERVICE_ENV", "test")
+    monkeypatch.setenv("AI_SERVICE_INTERNAL_TOKEN", "test-ai-service-internal-token")
     monkeypatch.setenv("AGENTIC_HEALING_INTERNAL_TOKEN", "test-agentic-internal-token")
     get_settings.cache_clear()
     settings = get_settings()
@@ -60,7 +62,10 @@ def settings_with_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
 @pytest.fixture
 def client(settings_no_key: Settings) -> TestClient:
     app = create_app()
-    with TestClient(app) as test_client:
+    with TestClient(
+        app,
+        headers={"X-AI-Service-Token": "test-ai-service-internal-token"},
+    ) as test_client:
         yield test_client
 
 
@@ -196,7 +201,10 @@ def client_with_fake_llm(settings_with_key: Settings) -> TestClient:
     risk_explainer_service.llm = fake
 
     app = create_app()
-    with TestClient(app) as test_client:
+    with TestClient(
+        app,
+        headers={"X-AI-Service-Token": "test-ai-service-internal-token"},
+    ) as test_client:
         test_client.fake_llm = fake  # type: ignore[attr-defined]
         yield test_client
 
@@ -212,5 +220,9 @@ def client_with_fake_llm(settings_with_key: Settings) -> TestClient:
 async def async_client(settings_no_key: Settings) -> AsyncGenerator[AsyncClient, None]:
     app = create_app()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"X-AI-Service-Token": "test-ai-service-internal-token"},
+    ) as ac:
         yield ac
