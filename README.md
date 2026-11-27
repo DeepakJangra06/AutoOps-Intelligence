@@ -1,155 +1,208 @@
 # AutoOps Intelligence
 
-**AI-Powered Predictive and Self-Healing DevOps Automation Platform**
+AutoOps Intelligence is a development-stage DevOps platform that brings together deployment-risk prediction, project analysis, AI-assisted investigation, monitoring, recovery workflows, and evaluation dashboards. It is a monorepo with a React frontend, a Node.js API, Python ML and AI services, PostgreSQL, ChromaDB, and an optional Prometheus/Grafana stack.
 
-Monorepo with independently runnable React, API, ML, and AI services, including deployment-risk prediction, incident investigation, and simulation-first agentic self-healing.
+> **Operational status:** monitoring values may be synthetic and are labeled as mock; Docker/Kubernetes status and application logs are supplied by the operator unless connected separately. Some UI screens also have demo fallbacks when API calls fail; notably, Healing may show mock history. Agentic recovery defaults to simulation and no live recovery adapters are currently configured. The Kubernetes manifests do not yet include the AI service or ChromaDB. Do not treat this repository as a production-ready deployment without completing those integrations and reviewing the security guidance.
 
-The authenticated **AI Evaluations** dashboard presents measured RAG, ML risk, incident, self-healing, and infrastructure-generation results. Evaluation datasets, provenance rules, metric definitions, and run commands are documented in [evaluation/README.md](./evaluation/README.md). No benchmark results are bundled or fabricated.
+## What the platform does
 
-## Structure
+- **Projects and repository analysis:** register projects by repository URL and inspect detected project metadata.
+- **Deployment risk:** the ML service estimates failure probability from deployment features. Risk thresholds are configurable; the LLM adds a separate explanation and recommendations but cannot change the prediction.
+- **Infrastructure generation:** request infrastructure artifacts using repository context and review generated output before using it.
+- **RAG and Copilot:** index repository content in ChromaDB and ask project-scoped questions through the Copilot UI.
+- **Monitoring:** view health summaries and Prometheus-compatible metrics. Synthetic telemetry is clearly identified and is not production evidence.
+- **Incident investigation:** combine available health and deployment evidence with operator-provided logs and container/pod status. Reports distinguish observations from unconfirmed hypotheses and recommend actions without executing them.
+- **Self-healing:** evaluate configurable rules or run a LangGraph workflow. Actions are allowlisted, audited, and approval-gated; the current executor simulates actions only.
+- **Evaluation:** compute metrics from explicitly labeled datasets and display measured aggregate results. No benchmark results or synthetic defaults are presented as measured results.
 
+## Architecture
+
+```text
+Browser (React/Vite or Nginx)
+  └── Express API (/api; JWT authentication)
+       ├── PostgreSQL (users, projects, deployments, workflow/audit data)
+       ├── ML service (deployment failure prediction)
+       ├── AI service (Copilot, explanations, incident reports, LangGraph)
+       │    └── ChromaDB (persistent RAG vectors)
+       ├── Prometheus-compatible metrics endpoint
+       └── evaluation/results (validated aggregate result files)
+
+Prometheus ──scrapes──> API metrics and ML health
+Grafana ──reads──> Prometheus
 ```
-autoops-intelligence/
-├── apps/
-│   ├── web/          # React + Vite + Tailwind
-│   ├── api/          # Node.js + Express + TypeScript
-│   ├── ml-service/   # Python + FastAPI (risk ML)
-│   └── ai-service/   # Python + FastAPI + LangChain/LangGraph
-├── packages/
-│   ├── shared-types/ # Shared TypeScript types
-│   └── config/       # Shared TS base config
-├── infrastructure/   # Docker, Kubernetes, Terraform, monitoring
-├── .github/workflows/
-├── docs/
-├── docker-compose.yml
-├── .env.example
-├── package.json
-└── README.md
-```
 
-Full design: [ARCHITECTURE.md](./ARCHITECTURE.md)
+The browser calls the Express API, not the Python services directly. The API forwards AI/RAG requests using `X-AI-Service-Token`; agentic workflow requests use the separate `AGENTIC_HEALING_INTERNAL_TOKEN`. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/security.md](./docs/security.md).
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
-- Python 3.11+ (Windows: `py -3` launcher)
-- Docker Desktop (optional, for Compose)
+For the full Compose stack:
 
-## Setup
+- Docker Desktop or another Docker Engine with Compose v2
+- Git
+- An OpenAI API key for LLM-backed features (optional for service startup; required for those operations)
 
-```bash
-# From repo root
-cp .env.example .env
+For running services directly on the host:
 
-# Node workspaces (web + api + packages)
+- Node.js 20+ and npm
+- Python 3.12+ (Windows: `py` launcher)
+- PostgreSQL, or Docker for PostgreSQL
+
+## Quick start: complete local stack
+
+1. Copy the environment template:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   On macOS/Linux: `cp .env.example .env`.
+
+2. Generate two different random internal tokens. For each token, run:
+
+   ```powershell
+   node -p "require('node:crypto').randomBytes(32).toString('hex')"
+   ```
+
+   Put one value in `AI_SERVICE_INTERNAL_TOKEN` and the other in `AGENTIC_HEALING_INTERNAL_TOKEN` in `.env`. Compose passes each shared value to the API and AI service. Do not use the example JWT values outside local development; set a strong `JWT_ACCESS_SECRET`. Refresh-token variables are present in the template but are not currently validated by the API.
+
+3. Set `OPENAI_API_KEY` in `.env` to enable LLM-backed operations. Keep `AGENTIC_HEALING_SIMULATION_MODE=true`.
+
+4. Validate and start the services:
+
+   ```powershell
+   docker compose config --quiet
+   docker compose up --build -d
+   ```
+
+   Compose starts PostgreSQL, the API, ML and AI services, ChromaDB, the web app, Prometheus, and Grafana. ChromaDB data is stored in the `autoops_chroma_data` volume.
+
+5. Apply the database migrations:
+
+   ```powershell
+   docker compose exec api npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+   ```
+
+6. Open [http://localhost:5173](http://localhost:5173), register an account, and sign in. The application does not ship with a demo user.
+
+7. Confirm service health:
+
+   | Service | URL |
+   |---|---|
+   | Web app | [http://localhost:5173](http://localhost:5173) |
+   | API health | [http://localhost:4000/health](http://localhost:4000/health) |
+   | API AI status (requires user JWT) | [http://localhost:4000/api/ai/health](http://localhost:4000/api/ai/health) |
+   | ML service health / OpenAPI | [http://localhost:8000/health](http://localhost:8000/health) / [http://localhost:8000/docs](http://localhost:8000/docs) |
+   | AI service health / OpenAPI | [http://localhost:8001/api/ai/health](http://localhost:8001/api/ai/health) / [http://localhost:8001/docs](http://localhost:8001/docs) |
+   | Prometheus | [http://localhost:9090](http://localhost:9090) |
+   | Grafana | [http://localhost:3000](http://localhost:3000) |
+
+   The direct Python health endpoints are for service health checks. Business routes are protected by internal service tokens and should not be called from the browser.
+
+## End-to-end product workflow
+
+1. **Register and sign in** in the React app. Authenticated API calls use the access token.
+2. **Create a project** with its Git repository URL from the Projects screen. A GitHub token in `GITHUB_TOKEN` may be needed for private repositories or rate-limited requests.
+3. **Analyze the project** from its project details. Review analysis results before requesting infrastructure artifacts.
+4. **Review deployment risk** by creating or opening a deployment. The API sends deployment features to the ML service; its probability, model version, and policy category remain authoritative. Configure `RISK_LOW_MAX` and `RISK_MEDIUM_MAX` (defaults 30 and 70). The AI explanation is separate and may be unavailable without affecting the prediction.
+5. **Use RAG and Copilot** by indexing the project repository, then asking questions from the Copilot page. Indexing and LLM-backed answers require a working OpenAI key; vectors persist in ChromaDB.
+6. **Review monitoring** on the Monitoring page. Current generated telemetry is marked `isMock`; configure and validate real collection before using it for operational decisions.
+7. **Investigate an incident** from the Incidents page. The API gathers available health, deployment, and rollback history. Add application logs or Docker/Kubernetes status when available. The AI report contains evidence, hypotheses, uncertainty, recommendations, and verification steps; it does not run recovery actions.
+8. **Run self-healing workflows** from the Healing page. Rule-based evaluation records simulated outcomes. Agentic runs collect available health and deployment evidence, produce an allowlisted action proposal, require administrator approval, and record workflow/audit state. Simulation is the supported mode; live execution fails closed because runtime adapters are not configured.
+9. **Evaluate AI components** by adding labeled JSONL data under the appropriate `evaluation/datasets/{synthetic,real}` directory and running the evaluator. Review only measured aggregate results in the authenticated Evaluations page. See [evaluation/README.md](./evaluation/README.md) for schemas, provenance rules, and commands.
+
+For route-level details, see [docs/api/overview.md](./docs/api/overview.md), [apps/api/README.md](./apps/api/README.md), [apps/ai-service/README.md](./apps/ai-service/README.md), and [apps/ml-service/README.md](./apps/ml-service/README.md).
+
+## Run services without Compose
+
+Install Node workspaces and create Python virtual environments:
+
+```powershell
 npm install
 
-# ML service virtualenv
-cd apps/ml-service
+cd apps\ml-service
 py -3 -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-# python3 -m venv .venv && source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cd ../..
+deactivate
+cd ..\..
 
-# AI service virtualenv
-cd apps/ai-service
+cd apps\ai-service
 py -3 -m venv .venv
-# Windows:
-.venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cd ../..
+deactivate
+cd ..\..
 ```
 
-Set the same randomly generated `AI_SERVICE_INTERNAL_TOKEN` in the root/API and AI-service environments to authenticate API-to-AI and RAG requests. Also set the same `AGENTIC_HEALING_INTERNAL_TOKEN` in the API and AI-service environments for the agentic workflow. Use at least 32 random characters for each token. Recovery simulation defaults to enabled; live recovery remains blocked until concrete runtime adapters are configured.
+Run PostgreSQL separately and configure `.env` with its URL. Start each process in a separate terminal from the repository root:
 
-Set `OPENAI_API_KEY` to enable LLM-backed workflows. RAG uses `CHROMA_HOST` and `CHROMA_PORT` when configured; without a host, the AI service uses embedded persistent ChromaDB at `CHROMA_PERSIST_DIR`.
-
-## Run each service independently
-
-### Frontend (`apps/web`)
-
-```bash
+```powershell
 npm run dev:web
-```
-
-- URL: http://localhost:5173
-
-### API (`apps/api`)
-
-```bash
 npm run dev:api
-```
-
-- Health: http://localhost:4000/health
-- Also: http://localhost:4000/api/v1/health
-
-### ML service (`apps/ml-service`)
-
-```bash
-# Option A — from repo root (Windows uses py launcher)
 npm run dev:ml
-
-# Option B — from apps/ml-service with venv active
-.venv\Scripts\python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-- Health: http://localhost:8000/health
-
-### AI service (`apps/ai-service`)
-
-```bash
-# Option A — from repo root (Windows uses py launcher)
 npm run dev:ai
-
-# Option B — from apps/ai-service with venv active
-.venv\Scripts\python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
 ```
 
-- Health: http://localhost:8001/api/ai/health
-- Swagger: http://localhost:8001/docs
-- Guide: [apps/ai-service/README.md](./apps/ai-service/README.md)
+The API and AI service must share their respective internal tokens. For local AI development, configure `AI_SERVICE_URL=http://localhost:8001`, `AGENTIC_HEALING_EXECUTOR_URL=http://localhost:4000/api/internal/agentic-healing`, and either a local persistent Chroma directory or a reachable Chroma server. See each service README for its environment options.
 
-### Evaluations
+## Development and validation commands
 
-Follow [evaluation/README.md](./evaluation/README.md) to add a labeled JSONL dataset and run component-specific evaluators. Result JSON is written under `evaluation/results/`; the API exposes only validated aggregate metrics to the authenticated dashboard at `/evaluations`. The same results directory is mounted into the API in both Compose configurations.
-
-### Docker Compose (all services)
-
-```bash
-# Create .env from .env.example and set the shared internal tokens and OPENAI_API_KEY.
-docker compose up --build
-```
-
-Compose starts a separate ChromaDB service with a named persistent volume (`autoops_chroma_data`). The API waits for PostgreSQL, ML, and AI health checks; the AI service waits for ChromaDB. The AI and RAG service endpoints require `X-AI-Service-Token`; health probes remain unauthenticated for container orchestration. The authenticated API exposes `GET /api/ai/health` and the Copilot page polls it every 30 seconds.
-
-## AI API integration
-
-The React app calls the authenticated Express API; it does not call the Python service directly. The API forwards requests to `AI_SERVICE_URL` with `X-AI-Service-Token`, a configurable `AI_SERVICE_TIMEOUT_MS`, and normalized service errors. Protected AI routes include `/api/ai/chat`, `/api/ai/health`, `/api/rag/*`, `/api/incidents/investigate`, deployment-risk explanation, infrastructure generation, and agentic-healing workflows. Python OpenAPI documentation is available at `http://localhost:8001/docs`.
-
-## Command reference
-
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `npm install` | Install Node workspace deps |
-| `npm run dev:web` | Start Vite frontend |
-| `npm run dev:api` | Start Express API (tsx watch) |
-| `npm run dev:ml` | Start FastAPI ML service |
-| `npm run dev:ai` | Start FastAPI AI service |
-| `npm run test:ai` | Run AI service pytest suite |
-| `npm run build:web` | Build frontend |
-| `npm run build:api` | Compile API TypeScript |
-| `npm run lint:web` | Typecheck frontend |
-| `npm run lint:api` | Typecheck API |
-| `npm run docker:up` | `docker compose up -d` |
-| `npm run docker:down` | `docker compose down` |
-| `pip install -r apps/ml-service/requirements.txt` | Install Python deps (in venv) |
+| `npm test` | API tests |
+| `npm run test:ai` | AI service tests |
+| `cd apps\ml-service; py -3 -m pytest -q` | ML service tests |
+| `npm run lint:api` / `npm run lint:web` | TypeScript checks |
+| `npm run build:api` / `npm run build:web` | API and web production builds |
+| `docker compose config --quiet` | Validate Compose configuration |
+| `npm run docker:down` | Stop the Compose stack |
+
+The web workspace currently has typecheck/build scripts but no dedicated unit-test script. Full end-to-end testing requires a running database and all required services. See [docs/TESTING_STRATEGY.md](./docs/TESTING_STRATEGY.md).
+
+## Environment variables
+
+The full variable reference is in [.env.example](./.env.example). Important integration settings:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL`, `JWT_ACCESS_SECRET` | API database and authentication |
+| `AI_SERVICE_URL`, `AI_SERVICE_TIMEOUT_MS` | API-to-AI endpoint and request timeout |
+| `AI_SERVICE_INTERNAL_TOKEN` | Shared API/AI token for AI and RAG business requests |
+| `AGENTIC_HEALING_INTERNAL_TOKEN` | Separate shared token for agentic workflow and executor calls |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | LLM and embedding provider configuration |
+| `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_PERSIST_DIR` | Remote or embedded persistent vector storage |
+| `RISK_LOW_MAX`, `RISK_MEDIUM_MAX` | Configurable deployment-risk category boundaries |
+| `AGENTIC_HEALING_SIMULATION_MODE`, `AGENTIC_HEALING_MAX_REPLICAS` | Recovery simulation policy and scaling ceiling |
+| `GITHUB_TOKEN` | Optional server-side GitHub access |
+
+## Repository map
+
+```text
+apps/
+  web/                 React + Vite frontend
+  api/                 Express + TypeScript API and Prisma schema
+  ml-service/          FastAPI deployment-risk model
+  ai-service/          FastAPI LLM, RAG, incident and LangGraph workflows
+packages/
+  shared-types/        Shared frontend/API contracts
+  config/              Shared TypeScript configuration
+evaluation/             Dataset contracts, evaluator scripts, aggregate results
+infrastructure/
+  docker/              Service Dockerfiles
+  monitoring/          Prometheus and Grafana configuration
+  kubernetes/           Partial Kustomize scaffold
+docs/                   API, workflow, security, operations, and testing guides
+```
 
 ## Documentation
 
 - [Architecture](./ARCHITECTURE.md)
-- [Docs index](./docs/README.md)
-- [Security](./docs/security.md)
+- [Documentation index](./docs/README.md)
+- [API overview](./docs/api/overview.md)
+- [Security and safety](./docs/security.md)
+- [Monitoring](./docs/MONITORING.md)
+- [Self-healing](./docs/SELF_HEALING.md)
+- [Rollback behavior](./docs/AUTOMATIC_ROLLBACK.md)
+- [Docker Compose](./docs/DOCKER.md)
+- [Kubernetes status](./docs/KUBERNETES.md)
+- [Evaluation framework](./evaluation/README.md)

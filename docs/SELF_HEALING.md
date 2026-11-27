@@ -1,118 +1,60 @@
-# Self-Healing Engine Architecture & Decision Logic
+# Self-healing and controlled recovery
 
-## Abstract
-This document outlines the architecture, policy rule evaluation, action deduplication, audit logging, and safe simulation mode execution for the **Self-Healing Engine** in AutoOps Intelligence.
+AutoOps currently has two distinct recovery-related workflows. Both are development-stage capabilities; the rule-based workflow records simulated outcomes, and the LangGraph executor has no live runtime adapters.
 
----
+## 1. Rule-based evaluation
 
-## 1. Corrective Healing Actions
+The Express API evaluates project health telemetry against configurable per-process rules, applies an action cooldown, and records an audit event. Default rules include high error rate, container restarts, CPU pressure, low health score, and high memory pressure.
 
-The Self-Healing Engine can select 6 automated corrective actions depending on the severity and nature of detected application abnormalities:
+Routes (bearer JWT and project access required):
 
-| Action Identifier | Category | Remediation Behavior |
-| :--- | :--- | :--- |
-| `RESTART_CONTAINER` | Resiliency | Performs a zero-downtime rolling restart of deployment pods. |
-| `ROLLBACK_DEPLOYMENT` | Safety | Reverts current deployment to the previous stable release revision. |
-| `SCALE_UP` | Performance | Increases container replica count to absorb traffic or CPU spikes. |
-| `SCALE_DOWN` | Resource | Decreases replica count when resource pressure normalizes. |
-| `MARK_DEPLOYMENT_UNHEALTHY` | Observability | Updates target deployment status to `FAILED`/`UNHEALTHY` in registry. |
-| `REQUIRE_MANUAL_INTERVENTION` | Guardrail | Escalates high-severity incidents to developers via alerts. |
+- `POST /api/projects/:id/healing/evaluate`
+- `GET /api/projects/:id/healing/events`
+- `GET /api/projects/:id/healing/rules`
+- `PUT /api/projects/:id/healing/rules`
 
----
+The rule manager keeps custom rule settings in process memory; they are not durable across API restarts. The rule engine's safe-simulation mode is enabled in the current implementation. Audit output can describe simulated Kubernetes operations, but no such command is run. `COMPLETED` on a rule event means the simulation path completed, not that a live service was remediated.
 
-## 2. Configurable Remediation Rules
+## 2. LangGraph agentic workflow
 
-The engine evaluates telemetry signals against configurable rule definitions:
+Start or list a workflow:
 
-```json
-[
-  {
-    "id": "rule_error_rate_rollback",
-    "name": "Rollback on High Error Rate",
-    "triggerType": "ERROR_RATE",
-    "comparator": ">",
-    "threshold": 10.0,
-    "action": "ROLLBACK_DEPLOYMENT",
-    "cooldownSeconds": 300,
-    "enabled": true
-  },
-  {
-    "id": "rule_container_restarts",
-    "name": "Restart Container on Crash Loop",
-    "triggerType": "CONTAINER_RESTARTS",
-    "comparator": ">",
-    "threshold": 2.0,
-    "action": "RESTART_CONTAINER",
-    "cooldownSeconds": 180,
-    "enabled": true
-  },
-  {
-    "id": "rule_high_cpu_scale_up",
-    "name": "Scale Up on Sustained CPU Pressure",
-    "triggerType": "CPU_USAGE",
-    "comparator": ">",
-    "threshold": 80.0,
-    "action": "SCALE_UP",
-    "cooldownSeconds": 300,
-    "enabled": true
-  },
-  {
-    "id": "rule_low_health_score",
-    "name": "Rollback on Critical Low Health Score",
-    "triggerType": "HEALTH_SCORE",
-    "comparator": "<",
-    "threshold": 40.0,
-    "action": "ROLLBACK_DEPLOYMENT",
-    "cooldownSeconds": 300,
-    "enabled": true
-  },
-  {
-    "id": "rule_high_memory_manual",
-    "name": "Require Manual Intervention on Memory Exhaustion",
-    "triggerType": "MEMORY_USAGE",
-    "comparator": ">",
-    "threshold": 90.0,
-    "action": "REQUIRE_MANUAL_INTERVENTION",
-    "cooldownSeconds": 600,
-    "enabled": true
-  }
-]
-```
+- `POST /api/projects/:id/healing/agentic-runs` — ADMIN or DEVELOPER
+- `GET /api/projects/:id/healing/agentic-runs` — authenticated project access
+- `POST /api/projects/:id/healing/agentic-runs/:runId/approval` — ADMIN only
 
----
+The API gathers available health/metric summaries, recent deployment and rollback records, and deployment pipeline logs. Application logs can be supplied by the operator. Evidence gaps and mock telemetry are carried into the workflow.
 
-## 3. Decision Engine Workflow & Action Deduplication
+The workflow is:
 
-```
-[Monitoring Telemetry] ──> [Rule Evaluator] ──> [Deduplication Cooldown Check]
-                                                      │
-                                                      ├──> [Within Cooldown?] ──> Log `SKIPPED` (Idempotency)
-                                                      │
-                                                      └──> [New Trigger?] ──> Create `SelfHealingEvent` (CUID)
-                                                                                    │
-                                                                                    └──> Execute in SAFE SIMULATION MODE ──> Log Audit Trail
-```
+1. Monitoring agent evaluates the supplied alert and health fields.
+2. Investigation agent summarizes supplied metrics, logs, deployment history, and prior incidents.
+3. Root-cause agent produces evidence-cited hypotheses; these are not confirmed causes.
+4. Recovery planner proposes one allowlisted action.
+5. Policy validation checks role, target, deployment stability, telemetry provenance, and scale limits.
+6. Approval node waits for an administrator decision.
+7. API executor validates the approved action and idempotency/audit state.
+8. Verification checks available health telemetry after the executor response.
+9. Incident reporter stores workflow status, findings, proposal, result, verification, and audit history.
 
-### Idempotency & Deduplication Guard
-To prevent rapid flapping or cascading duplicate actions, the engine checks if an identical action was executed for the project within the rule's `cooldownSeconds` window.
-If a duplicate action is detected within cooldown, the event is created with:
-- `status`: `"SKIPPED"`
-- `result.skippedReason`: `"DUPLICATE_ACTION_COOLDOWN_300S"`
+Every action currently requires administrator approval. Allowed actions are `RESTART_CONTAINER`, `ROLLBACK_DEPLOYMENT`, `SCALE_SERVICE`, and `NOTIFY_ADMIN`. Shell commands are not an allowed operation.
 
----
+## Simulation and live execution
 
-## 4. Safe Simulation Mode vs Production Mode
+`AGENTIC_HEALING_SIMULATION_MODE` defaults to `true`. A simulated execution returns `executed: false`; it must not be reported as a successful real recovery. Verification with mock telemetry returns unavailable rather than claiming recovery.
 
-> [!IMPORTANT]
-> **Safe Simulation Mode**:
-> In development environments (`HEALING_MODE=safe_simulation`), destructive Kubernetes mutation commands (pod deletions, rollbacks, replica scaling) are **simulated**.
-> The decision engine generates unique CUID event IDs, logs complete step-by-step audit trails, and returns simulated execution summaries without risking cluster instability.
+Live mode is not currently supported: container, deployment, scale, and notification adapters are absent. An attempt to execute in live mode fails closed with an adapter-unavailable error. Keep simulation enabled until adapters, authorization, idempotency, verification, observability, and operational approvals are implemented and tested.
 
----
+The `AGENTIC_HEALING_MAX_REPLICAS` setting bounds a scale proposal (default `10`). The API and AI service authenticate callbacks with the same `AGENTIC_HEALING_INTERNAL_TOKEN`, separate from `AI_SERVICE_INTERNAL_TOKEN`.
 
-## 5. REST APIs
+## Persistence and limitations
 
-- `POST /api/projects/:id/healing/evaluate`: Ingests telemetry, evaluates rules, executes remediation, and returns triggered event logs.
-- `GET /api/projects/:id/healing/events`: Lists historical `SelfHealingEvent` audit records.
-- `GET /api/projects/:id/healing/rules`: Retrieves active configurable rules for a project.
-- `PUT /api/projects/:id/healing/rules`: Updates configurable rule thresholds.
+- The API records agentic run/audit data in the existing self-healing event store.
+- LangGraph approval checkpoints use an in-memory checkpointer. Restarting the AI service while approval is pending can make the run impossible to resume; the API records a failure/escalation.
+- There are no live Docker or Kubernetes status collectors. The operator may provide status evidence to incident investigation, but unprovided status is not inferred.
+- Current monitoring can be mock. Mock evidence is not sufficient to authorize live recovery.
+- The incident investigation endpoint only recommends actions; it is separate from the recovery workflow and never executes its recommendations.
+
+## UI
+
+The authenticated Healing page shows workflow status, findings, approval requests, and recovery history. It can fall back to demo events if its API calls fail; treat those values as presentation-only, not persisted audit records. The Incidents page presents investigation evidence and recommendations; opening an investigation does not start recovery automatically.

@@ -1,168 +1,106 @@
-# AutoOps Intelligence — Docker & Containerization Guide
+# Docker Compose guide
 
-This document provides a comprehensive guide for containerizing and running the complete **AutoOps Intelligence** platform using Docker and Docker Compose.
+The root Compose files are the supported way to start the full local platform. They run the web app, Express API, ML service, AI service, PostgreSQL, ChromaDB, Prometheus, and Grafana.
 
----
+## Prerequisites
 
-## 1. Architecture & Service Topology
+- Docker Engine/Desktop with Compose v2
+- Enough memory/disk to build Node and Python images and persist databases/models
+- An OpenAI API key for LLM-backed operations (optional for service startup)
 
-The AutoOps platform is orchestrated into 6 containerized services connected over an isolated bridge network (`autoops-network`):
+## Configure and start
 
-```
-                               ┌────────────────────────┐
-                               │   Nginx / Vite Web     │
-                               │   (Port 5173 / 80)     │
-                               └───────────┬────────────┘
-                                           │ HTTP
-                                           ▼
-┌──────────────────────┐       ┌────────────────────────┐       ┌──────────────────────┐
-│  Prometheus Metrics  │◄──────┤   Express Backend API  ├──────►│   ML Risk Service    │
-│     (Port 9090)      │       │      (Port 4000)       │       │     (Port 8000)      │
-└──────────┬───────────┘       └───────────┬────────────┘       └──────────────────────┘
-           │                               │ SQL
-           ▼                               ▼
-┌──────────────────────┐       ┌────────────────────────┐
-│  Grafana Dashboards  │       │   PostgreSQL 16        │
-│     (Port 3000)      │       │      (Port 5432)       │
-└──────────────────────┘       └────────────────────────┘
+From the repository root:
+
+```powershell
+Copy-Item .env.example .env
 ```
 
-### Services Summary
+Set two different random values in `.env`:
 
-| Service | Container Name | Base Image / Build Stage | Port | Health Check |
-|---|---|---|---|---|
-| **Frontend** | `autoops-web` | Multi-stage: `node:20-alpine` ➔ `nginx:1.27-alpine` | `5173` | `wget http://localhost:80/healthz` |
-| **Backend API** | `autoops-api` | Multi-stage: `node:20-alpine` (non-root `node`) | `4000` | Node `fetch('http://localhost:4000/health')` |
-| **ML Service** | `autoops-ml-service` | Multi-stage: `python:3.12-slim` (non-root `appuser`) | `8000` | `curl http://localhost:8000/health` |
-| **PostgreSQL** | `autoops-postgres` | `postgres:16-alpine` | `5432` | `pg_isready -U autoops -d autoops` |
-| **Prometheus** | `autoops-prometheus` | `prom/prometheus:v2.51.0` | `9090` | `wget http://localhost:9090/-/healthy` |
-| **Grafana** | `autoops-grafana` | `grafana/grafana:10.4.0` | `3000` | `curl http://localhost:3000/api/health` |
+- `AI_SERVICE_INTERNAL_TOKEN` — shared by the API and AI service for AI/RAG requests.
+- `AGENTIC_HEALING_INTERNAL_TOKEN` — shared by the API and AI service for workflow/executor calls.
 
----
+You can generate values with Node.js:
 
-## 2. Quick Start
-
-### Step 1: Environment Setup
-Ensure your local environment configuration exists:
-```bash
-cp .env.example .env
+```powershell
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
 ```
 
-### Step 2: Launch Production Stack
-Build and spin up the complete 6-service production stack in detached mode:
-```bash
-npm run docker:up
-# or
-docker compose up -d --build
-```
+Also set `OPENAI_API_KEY` if you intend to use chat, explanations, embeddings, incident reports, or AI infrastructure generation. Keep `AGENTIC_HEALING_SIMULATION_MODE=true`. Replace development JWT/database/Grafana credentials before using any shared environment.
 
-### Step 3: Run Database Migrations & Seeds
-After the PostgreSQL and API containers become healthy:
-```bash
-docker compose exec api npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
-```
+Validate the file and start the full stack:
 
----
-
-## 3. Development Stack (Hot-Reloading)
-
-To develop locally with live source-code bind mounts and hot reloading:
-
-```bash
-npm run docker:dev
-# or
-docker compose -f docker-compose.dev.yml up -d --build
-```
-
-In development mode:
-- **Frontend**: Runs Vite dev server with Hot Module Replacement on port `5173`.
-- **Backend API**: Runs `npx tsx watch` on port `4000` with Node inspector on port `9229`.
-- **ML Service**: Runs `uvicorn --reload` on port `8000`.
-- **PostgreSQL / Prometheus / Grafana**: Live database & monitoring dashboards.
-
-To stop the development stack:
-```bash
-npm run docker:down:dev
-# or
-docker compose -f docker-compose.dev.yml down
-```
-
----
-
-## 4. Service Endpoints & Verification
-
-| Component | URL | Credentials (if applicable) |
-|---|---|---|
-| **Web Dashboard** | [http://localhost:5173](http://localhost:5173) | - |
-| **API Health** | [http://localhost:4000/health](http://localhost:4000/health) | - |
-| **API Prometheus Metrics** | [http://localhost:4000/api/projects/proj-default/metrics?format=prometheus](http://localhost:4000/api/projects/proj-default/metrics?format=prometheus) | - |
-| **ML Service Health** | [http://localhost:8000/health](http://localhost:8000/health) | - |
-| **ML Service OpenAPI Docs** | [http://localhost:8000/docs](http://localhost:8000/docs) | - |
-| **Prometheus Targets** | [http://localhost:9090/targets](http://localhost:9090/targets) | - |
-| **Grafana UI** | [http://localhost:3000](http://localhost:3000) | `admin` / `admin` |
-
----
-
-## 5. Persistent Storage Volumes
-
-All stateful containers use named Docker volumes:
-
-| Volume Name | Target Path | Purpose |
-|---|---|---|
-| `autoops_pg_data` | `/var/lib/postgresql/data` | PostgreSQL relational database storage |
-| `autoops_prometheus_data` | `/prometheus` | Prometheus time-series metric data |
-| `autoops_grafana_data` | `/var/lib/grafana` | Grafana preferences and dashboard states |
-| `autoops_ml_models` | `/app/models` | Pre-trained model artifacts and registry |
-
----
-
-## 6. Common Docker Commands Reference
-
-### Check Container Status and Health
-```bash
+```powershell
+docker compose config --quiet
+docker compose up --build -d
 docker compose ps
 ```
 
-### View Live Streaming Logs
-```bash
-# All services
-docker compose logs -f
+Wait for health checks. Apply database migrations before using database-backed features:
 
-# Specific service
-docker compose logs -f api
-docker compose logs -f ml-service
-docker compose logs -f web
+```powershell
+docker compose exec api npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
 ```
 
-### Stop All Containers
-```bash
-npm run docker:down
-# or
+Open the UI at `http://localhost:5173` and register an account. There is no seeded demo account.
+
+## Services and local ports
+
+| Service | Host URL / port | Notes |
+|---|---|---|
+| Web | `http://localhost:5173` | Nginx in the default Compose file |
+| API | `http://localhost:4000` | Health at `/health`; API routes under `/api` |
+| ML service | `http://localhost:8000` | Health `/health`; OpenAPI `/docs` |
+| AI service | `http://localhost:8001` | Health `/api/ai/health`; OpenAPI `/docs` |
+| PostgreSQL | `localhost:5432` | Persistent named volume |
+| ChromaDB | Internal network only | Persistent named volume; no host port is published |
+| Prometheus | `http://localhost:9090` | Check targets before trusting telemetry |
+| Grafana | `http://localhost:3000` | Local defaults are `admin`/`admin`; change them |
+
+Compose sets the internal service URLs for API/AI communication. The AI health endpoint can report that the vector store is degraded even when the process itself is running. An empty `OPENAI_API_KEY` does not stop container startup, but LLM-backed requests will fail with a configuration error.
+
+## Development Compose
+
+For source bind mounts and hot reload:
+
+```powershell
+docker compose -f docker-compose.dev.yml config --quiet
+docker compose -f docker-compose.dev.yml up --build -d
+```
+
+The development file has separate `*_dev` volumes to avoid sharing local state with the default Compose stack. Stop it with:
+
+```powershell
+docker compose -f docker-compose.dev.yml down
+```
+
+## Operations
+
+```powershell
+docker compose ps
+docker compose logs -f api ai-service ml-service chroma
+docker compose restart ai-service
 docker compose down
 ```
 
-### Stop and Wipe Persistent Volumes
-```bash
-docker compose down -v
-```
+`docker compose down` preserves named volumes. `docker compose down -v` deletes database, model, vector, Prometheus, and Grafana state; only use it when data loss is intended.
 
-### Rebuild a Specific Service
-```bash
-docker compose build api --no-cache
-docker compose up -d --no-deps api
-```
+## Persistent volumes
 
----
+| Volume (default stack) | Stores |
+|---|---|
+| `autoops_pg_data` | PostgreSQL data |
+| `autoops_ml_models` | ML model artifacts |
+| `autoops_chroma_data` | ChromaDB vectors |
+| `autoops_prometheus_data` | Prometheus time-series |
+| `autoops_grafana_data` | Grafana state |
 
-## 7. Security Best Practices Implemented
+The development Compose file uses separate `*_dev` volumes.
 
-1. **Non-Root Execution**:
-   - API container runs as standard `node` user (UID 1000).
-   - ML service runs as `appuser:appgroup` (UID 1000).
-   - Grafana runs as `grafana` user (UID 472).
-2. **Minimal Base Images**:
-   - Node services use `node:20-alpine`.
-   - Web server uses `nginx:1.27-alpine`.
-   - ML service uses `python:3.12-slim`.
-3. **Multi-Stage Builds**: Build tooling and dev dependencies are discarded in final runner images.
-4. **Secret Isolation**: Secrets and credentials are passed via environment variables, never baked into image layers.
+## Important limitations
+
+- Compose configuration can be checked without running containers; that does not verify startup or end-to-end behavior.
+- Project monitoring can return mock telemetry. The bundled Prometheus scrape configuration targets a JWT-protected project metrics route without a configured bearer token; validate/fix that target before relying on it.
+- Agentic recovery is simulation-only. Live action adapters are not configured.
+- The Kubernetes scaffold is incomplete and does not include AI service or ChromaDB. See [KUBERNETES.md](./KUBERNETES.md).

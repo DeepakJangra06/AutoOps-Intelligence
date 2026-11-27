@@ -1,14 +1,11 @@
-# Infrastructure & Orchestration
+# Infrastructure
 
-This directory contains infrastructure, containerization, and observability configurations for AutoOps Intelligence.
+This directory contains container build files, local monitoring configuration, and a partial Kubernetes scaffold for AutoOps Intelligence.
 
-| Path | Purpose | Description |
+| Path | Contents | Current status |
 |---|---|---|
-| `docker/` | Container Definitions | Production Dockerfiles (`api.Dockerfile`, `web.Dockerfile`, `ml-service.Dockerfile`, `ai-service.Dockerfile`) and `nginx.conf` |
-| `monitoring/` | Observability & Metrics | Prometheus scrape configs (`prometheus/prometheus.yml`) and Grafana datasources/dashboards (`grafana/`) |
-| `kubernetes/` | Cluster Manifests | Kubernetes deployment manifests and Kustomize overlays (`base/`, `overlays/local`, `overlays/staging`, `overlays/production`) |
-| `terraform/` | Cloud Infrastructure | AWS IaC modules |
+| `docker/` | Dockerfiles for web, API, ML, and AI services; Nginx configuration | Used by the root Compose files |
+| `monitoring/` | Prometheus scrape configuration and Grafana dashboards/data sources | Local stack configuration; validate scrape targets and authentication |
+| `kubernetes/` | Base manifests and local/staging/production Kustomize overlays | Partial scaffold; AI service, ChromaDB, and complete monitoring are not deployed here |
 
-### Operations Guides
-- [Docker Compose Guide](../docs/DOCKER.md): Local containerization and testing instructions.
-- [Kubernetes Guide](../docs/KUBERNETES.md): Multi-environment Kubernetes deployment, Kustomize overlays, and scaling instructions.
+Use [the Docker Compose guide](../docs/DOCKER.md) for the currently supported full local stack. The [Kubernetes status guide](../docs/KUBERNETES.md) lists gaps that must be resolved before applying those manifests to a cluster.
